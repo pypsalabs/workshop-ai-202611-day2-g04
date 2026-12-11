@@ -265,6 +265,10 @@ def set_french_nuclear(n: pypsa.Network) -> None:
 #     heat-led gas above that floor is a separate CHP part (set_gas_chp).
 # "p10_gas": lowest hour of each month for lignite and coal, monthly 10th
 #     percentile of all hours for gas (heat-led CHP as a hard floor).
+# "p10_all": monthly 10th percentile of all hours for all three; the monthly
+#     minimum is set by a few holiday hours (gas, Jan 2024: min 2.3 GW, p10
+#     4.8 GW, mean 8.1 GW). In the cheapest fifth of the training hours
+#     p10_gas ran 1.2 (Jan) and 1.3 GW (Jun) less thermal than measured.
 MUST_RUN_TABLES = {
     "low_price": {
         "lignite": [3.43, 3.54, 3.46, 3.32, 3.52, 3.37, 3.93, 3.48, 4.40, 5.01, 3.57, 3.64],
@@ -276,8 +280,13 @@ MUST_RUN_TABLES = {
         "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
         "CCGT": [4.77, 3.96, 3.06, 2.30, 1.69, 1.36, 1.24, 1.36, 1.61, 2.08, 4.35, 4.00],
     },
+    "p10_all": {
+        "lignite": [3.64, 3.69, 3.49, 3.10, 3.42, 3.29, 3.63, 3.43, 4.01, 5.17, 6.62, 3.94],
+        "coal": [1.93, 1.94, 1.41, 0.97, 0.46, 0.59, 0.35, 0.50, 1.08, 1.12, 2.21, 1.89],
+        "CCGT": [4.77, 3.96, 3.06, 2.30, 1.69, 1.36, 1.24, 1.36, 1.61, 2.08, 4.35, 4.00],
+    },
 }
-MUST_RUN_VARIANT = "p10_gas"
+MUST_RUN_VARIANT = "p10_all"
 USE_GAS_CHP = False      # heat-led CHP part above the floor; tested: Jan 14.2, Jun 14.5 with p10_gas (+0.2, not worth it)
 USE_COAL_CAPS = True     # available hard coal / lignite capped (set_thermal_availability)
 MUST_RUN_MONTHLY_GW = MUST_RUN_TABLES[MUST_RUN_VARIANT]
