@@ -19,6 +19,7 @@ into a config file instead; see workshop/BACKCAST.md.
 """
 
 import numpy as np
+import pandas as pd
 import pypsa
 
 # --- Wind -------------------------------------------------------------------
@@ -69,6 +70,55 @@ def correct_wind_profiles(n: pypsa.Network) -> None:
     pmp[on] = (ONSHORE_A * (1 - np.exp(-pmp[on] / ONSHORE_TAU))).clip(0, 1)
 
 
+# --- Fuel prices ------------------------------------------------------------
+# Monthly averages of 2025 in nominal USD, World Bank Pink Sheet
+# (data/worldbank_commodity_prices/archive/jan-2026/CMO-Historical-Data-Monthly.xlsx),
+# converted with the monthly ECB reference rate. Fuel prices are known before
+# the day-ahead auction, so the month of the test week is allowed.
+# Gas: "Natural gas, Europe" (TTF), $/MMBtu. Coal: "Coal, South African"
+# (6000 kcal/kg, FOB Richards Bay, a proxy for API2 without freight), $/t.
+# Oil: Brent, $/bbl. Lignite is not traded and keeps the cost data value.
+WB_GAS_USD_MMBTU = [14.66, 15.34, 13.24, 11.59, 11.66, 12.37, 11.62, 11.15, 11.12, 10.89, 10.42, 9.48]
+WB_COAL_USD_T = [103.28, 100.41, 97.99, 95.56, 94.33, 93.78, 93.64, 93.29, 92.27, 91.58, 91.55, 90.88]
+WB_BRENT_USD_BBL = [79.21, 75.16, 72.57, 67.74, 64.21, 71.45, 70.95, 68.20, 67.95, 64.65, 63.61, 62.72]
+ECB_USD_PER_EUR = [1.0354, 1.0413, 1.0807, 1.1214, 1.1278, 1.1516, 1.1677, 1.1631, 1.1732, 1.1630, 1.1560, 1.1709]
+MWH_PER_MMBTU = 0.293071
+MWH_PER_T_COAL = 6.978  # 6000 kcal/kg
+MWH_PER_BBL = 1.70
+
+# Fuel prices of the cost data the network was built with, EUR/MWh thermal
+# (resources/de-backcast-2025/costs_2025_processed.csv).
+MODEL_FUEL_EUR_MWH = {"gas": 42.9003, "coal": 7.8202, "oil": 43.0008}
+FUEL_OF_CARRIER = {"CCGT": "gas", "OCGT": "gas", "coal": "coal", "oil": "oil"}
+
+
+def monthly_fuel_prices() -> dict[str, list[float]]:
+    """EUR/MWh thermal per month of 2025."""
+    fx = ECB_USD_PER_EUR
+    return {
+        "gas": [p / MWH_PER_MMBTU / r for p, r in zip(WB_GAS_USD_MMBTU, fx)],
+        "coal": [p / MWH_PER_T_COAL / r for p, r in zip(WB_COAL_USD_T, fx)],
+        "oil": [p / MWH_PER_BBL / r for p, r in zip(WB_BRENT_USD_BBL, fx)],
+    }
+
+
+def set_fuel_prices(n: pypsa.Network) -> None:
+    """Replace the flat fuel prices in the marginal cost of gas, coal and
+    oil plants (all countries) by the 2025 monthly price of each snapshot."""
+    g = n.generators
+    prices = monthly_fuel_prices()
+    month = n.snapshots.month - 1
+    mc = {}
+    for carrier, fuel in FUEL_OF_CARRIER.items():
+        idx = g.index[g.carrier == carrier]
+        delta = np.array(prices[fuel])[month] - MODEL_FUEL_EUR_MWH[fuel]
+        for gen in idx:
+            mc[gen] = g.at[gen, "marginal_cost"] + delta / g.at[gen, "efficiency"]
+    mc = pd.DataFrame(mc, index=n.snapshots)
+    old = n.generators_t.marginal_cost.drop(columns=mc.columns, errors="ignore")
+    n.generators_t.marginal_cost = pd.concat([old.reindex(n.snapshots), mc], axis=1)
+
+
 def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     Adjust the network before it is solved.
@@ -85,6 +135,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     move_offshore_to_real_seas(n)
     correct_wind_profiles(n)
+    set_fuel_prices(n)
 
     # Examples (remove the comment sign to try one):
     #
