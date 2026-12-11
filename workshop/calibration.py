@@ -58,6 +58,31 @@ NORTH_SEA_LANDING_POINTS = False
 NORTH_SEA_NODE_MW = {"DE0 44AC": 2130.0} if NORTH_SEA_LANDING_POINTS else {}
 
 
+# Installed wind and solar in Germany grew during 2025 (solar 100.8 -> 118.2
+# GW, onshore 63.6 -> 68.2, offshore 9.2 -> 9.7; Energy-Charts,
+# data/backcast/fleet_2025_reference.csv). The fleet is scaled to the mean of
+# both ends; here it is moved to the date of the week, linear over the year.
+FLEET_REFERENCE_CSV = Path(__file__).resolve().parents[1] / "data/backcast/fleet_2025_reference.csv"
+RES_GROWTH_CARRIERS = {
+    "solar": ["solar", "solar-hsat"],
+    "onwind": ["onwind"],
+    "offwind": ["offwind-ac", "offwind-dc", "offwind-float"],
+}
+
+
+def scale_res_to_week(n: pypsa.Network) -> None:
+    ref = pd.read_csv(FLEET_REFERENCE_CSV).query("country == 'DE'").set_index("group")
+    mid = n.snapshots[len(n.snapshots) // 2]
+    frac = (mid - pd.Timestamp("2024-12-31 00:00")) / pd.Timedelta(days=365)
+    g = n.generators
+    de = g.bus.str.startswith("DE")
+    for group, carriers in RES_GROWTH_CARRIERS.items():
+        r = ref.loc[group]
+        target = r.gw_end_2024 + frac * (r.gw_end_2025 - r.gw_end_2024)
+        idx = de & g.carrier.isin(carriers)
+        g.loc[idx, "p_nom"] *= target / r.gw_mid_2025
+
+
 def move_offshore_to_real_seas(n: pypsa.Network) -> None:
     """Rescale German offshore capacity so the Baltic holds BALTIC_MW and the
     North Sea the rest; in the North Sea the nodes in NORTH_SEA_NODE_MW get
@@ -281,6 +306,7 @@ def set_french_nuclear(n: pypsa.Network) -> None:
     g.loc[idx, "p_max_pu"] = 1.0
 
 
+
 # --- Must-run and bids below zero -------------------------------------------
 # Must-run of German thermal fleets per month, GW. Two derivations from 2024
 # (Energy-Charts public_power) were made in parallel; MUST_RUN_VARIANT picks one:
@@ -452,6 +478,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     config : dict
         The full workflow configuration.
     """
+    scale_res_to_week(n)
     move_offshore_to_real_seas(n)
     correct_wind_profiles(n)
     split_gas_by_efficiency(n)
