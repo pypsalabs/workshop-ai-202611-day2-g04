@@ -43,16 +43,41 @@ ONSHORE_A = 1.0088
 ONSHORE_TAU = 0.7736
 
 
+# North Sea landing points. HelWin 1 (576 MW), HelWin 2 (690 MW) and SylWin 1
+# (864 MW) land at Buettel in Schleswig-Holstein (node DE0 44AC); all other
+# North Sea connections (DolWin, BorWin, Riffgat, Nordergruende) land in
+# western Lower Saxony (Diele, Doerpen, Emden, Inhausen: DE0 36AC, DE0 18AC).
+# Scaling the model's own split put 6.7 of 7.6 GW on DE0 36AC and only
+# 0.7 GW at Buettel.
+# Tested and kept OFF (handed-in state): price unchanged, curtailment Jan
+# 180 -> 127 GWh (MAE 21.3 -> 27.8), Jun 320 -> 272 GWh (18.1 -> 16.6). The
+# Buettel node absorbs the 2.1 GW almost without congestion, while the real
+# west coast of Schleswig-Holstein is among the most congested regions, so
+# the grid there is likely too strong in the model; fix both together.
+NORTH_SEA_LANDING_POINTS = False
+NORTH_SEA_NODE_MW = {"DE0 44AC": 2130.0} if NORTH_SEA_LANDING_POINTS else {}
+
+
 def move_offshore_to_real_seas(n: pypsa.Network) -> None:
-    """Rescale German offshore capacity so the Baltic holds BALTIC_MW, the
-    North Sea the rest; the split between nodes within a sea is kept."""
+    """Rescale German offshore capacity so the Baltic holds BALTIC_MW and the
+    North Sea the rest; in the North Sea the nodes in NORTH_SEA_NODE_MW get
+    their landing capacity and the other North Sea nodes share the rest in
+    their previous proportions."""
     g = n.generators
     off = g.carrier.str.startswith("offwind") & (g.bus.str.startswith("DE")) & (g.p_nom > 0)
     baltic = off & g.bus.isin(BALTIC_NODES)
     north = off & ~baltic
     total = g.p_nom[off].sum()
     g.loc[baltic, "p_nom"] *= BALTIC_MW / g.p_nom[baltic].sum()
-    g.loc[north, "p_nom"] *= (total - BALTIC_MW) / g.p_nom[north].sum()
+    north_total = total - BALTIC_MW
+    fixed = 0.0
+    for node, mw in NORTH_SEA_NODE_MW.items():
+        idx = north & (g.bus == node)
+        if g.p_nom[idx].sum() > 0:
+            g.loc[idx, "p_nom"] *= mw / g.p_nom[idx].sum()
+            fixed += mw
+    rest = north & ~g.bus.isin(list(NORTH_SEA_NODE_MW))
+    g.loc[rest, "p_nom"] *= (north_total - fixed) / g.p_nom[rest].sum()
 
 
 def correct_wind_profiles(n: pypsa.Network) -> None:
