@@ -50,7 +50,8 @@ STEPS = [  # label, price MAE Jan, Jun, curtailment MAE Jan, Jun
     ("Lignite fuel cost", 21.5, 14.6, 22.5, 19.1),
     ("Pumped storage 40 GWh", 20.8, 14.6, 22.5, 18.5),
     ("Coal caps, gas floor", 14.4, 14.6, 20.9, 18.4),
-    ("Final", 13.6, 14.5, 21.3, 18.1),
+    ("Gas efficiency classes", 13.6, 14.5, 21.3, 18.1),
+    ("Final: coal 7.8 GW, PHS daily", 13.5, 14.6, 20.9, 17.5),
 ]
 st.use()
 df = pd.DataFrame(STEPS, columns=["step", "pj", "pu", "cj", "cu"])
@@ -155,13 +156,13 @@ text(s, Inches(0.45), Inches(0.85), Inches(12.4), Inches(0.4),
      size=13, color=GREY)
 table(s, [["", "Price MAE Jan", "Price MAE Jun", "Curt. MAE Jan", "Curt. MAE Jun"],
           ["Baseline", "22.2", "18.7", "20.4", "72.5"],
-          ["Final", "13.6", "14.5", "21.3", "18.1"],
-          ["Change", "−39 %", "−22 %", "+4 %", "−75 %"]],
+          ["Final", "13.5", "14.6", "20.9", "17.5"],
+          ["Change", "−39 %", "−22 %", "+2 %", "−76 %"]],
       Inches(0.45), Inches(1.35), Inches(6.9), col_w=[0.2, 0.2, 0.2, 0.2, 0.2], size=12, hl_rows=(2,))
 image(s, OUT / "score_progress.png", Inches(0.35), Inches(3.05), Inches(7.1), Inches(3.0))
 text(s, Inches(0.45), Inches(6.1), Inches(6.9), Inches(1.2), [
     ("Price in EUR/MWh (hourly), curtailment in GWh/day. Line chart: scores after each step of both group "
-     "members. January bias +3.0 → −0.5, correlation 0.83 → 0.93; June 42 negative-price hours (obs. 32).",
+     "members. January bias +3.0 → −4.1, correlation 0.83 → 0.92; June 42 negative-price hours (obs. 32).",
      {"size": 10.5, "color": GREY}),
 ], size=10.5)
 text(s, Inches(7.7), Inches(1.35), Inches(5.3), Inches(4.6), [
@@ -170,8 +171,8 @@ text(s, Inches(7.7), Inches(1.35), Inches(5.3), Inches(4.6), [
      "peaks 0.78 → 0.62", {"bullet": True, "size": 12, "space": 3}),
     ("Prices: gas, coal, oil, CO2 by month (World Bank, ECB, EU ETS); lignite at short-run cost 3.1 EUR/MWh",
      {"bullet": True, "size": 12, "space": 3}),
-    ("Plants: must-run by month (2024), hard coal ≤ 10 GW, lignite ≤ 13.7 GW, French nuclear by month, "
-     "biomass 3.3–5.2 GW, pumped storage 40 GWh, gas efficiency classes", {"bullet": True, "size": 12, "space": 3}),
+    ("Plants: must-run by month (2024), hard coal ≤ 7.8 GW (BNetzA), lignite ≤ 13.7 GW, French nuclear "
+     "by month, biomass 3.3–5.2 GW, pumped storage 40 GWh in daily cycles, gas efficiency classes", {"bullet": True, "size": 12, "space": 3}),
     ("Trade: JAO flow-based limits per hour (net positions, MaxBex), CH and DK limits — published before "
      "the auction", {"bullet": True, "size": 12, "space": 3}),
     ("Bids: wind and solar at −2 EUR/MWh, small rooftop PV price-independent → negative prices",
@@ -180,9 +181,9 @@ text(s, Inches(7.7), Inches(1.35), Inches(5.3), Inches(4.6), [
 ], size=12)
 text(s, Inches(7.7), Inches(4.75), Inches(5.3), Inches(1.6), [
     ("Test week 15–21 September (handed in)", {"bold": True, "size": 14, "color": BLUE, "space": 4}),
-    ("Mean price 39.3 EUR/MWh (−2 to 95), 34 negative hours", {"bullet": True, "size": 12, "space": 2}),
-    ("Curtailment 457 GWh, peak 11 GW; windy Mon–Tue at 16 EUR/MWh", {"bullet": True, "size": 12, "space": 2}),
-    ("Net export 754 GWh, mostly to Czechia and Poland", {"bullet": True, "size": 12, "space": 2}),
+    ("Mean price 38.3 EUR/MWh (−2 to 95), 34 negative hours", {"bullet": True, "size": 12, "space": 2}),
+    ("Curtailment 457 GWh, peak 10 GW; windy Mon–Tue at 16 EUR/MWh", {"bullet": True, "size": 12, "space": 2}),
+    ("Net export 743 GWh, mostly to Czechia and Poland", {"bullet": True, "size": 12, "space": 2}),
 ], size=12)
 
 # ---- slide 2: fit and conclusions ------------------------------------------------------------------
