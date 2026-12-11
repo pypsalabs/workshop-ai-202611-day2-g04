@@ -70,6 +70,15 @@ RES_GROWTH_CARRIERS = {
 }
 
 
+# Tested and kept OFF: with the daily PHS cycle, price MAE Jan 13.5 -> 12.5,
+# Jun 14.6 -> 14.6, but curtailment MAE Jan 20.9 -> 26.1, Jun 17.5 -> 18.0
+# GWh/day. Less onshore wind in January means less congestion, which shows
+# that the model grid in the north is too strong (6 Jan: 65 of 81 GWh of
+# model curtailment at one node, DE0 36AC; onshore wind barely curtailed
+# while measured curtailment rises with it). Test again once that is fixed.
+SCALE_RES_TO_WEEK = False
+
+
 def scale_res_to_week(n: pypsa.Network) -> None:
     ref = pd.read_csv(FLEET_REFERENCE_CSV).query("country == 'DE'").set_index("group")
     mid = n.snapshots[len(n.snapshots) // 2]
@@ -478,7 +487,8 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     config : dict
         The full workflow configuration.
     """
-    scale_res_to_week(n)
+    if SCALE_RES_TO_WEEK:
+        scale_res_to_week(n)
     move_offshore_to_real_seas(n)
     correct_wind_profiles(n)
     split_gas_by_efficiency(n)
