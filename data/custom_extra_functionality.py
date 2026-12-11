@@ -27,6 +27,18 @@ ZONE = {"DE", "LU"}  # bidding zone DE-LU
 CORE_NEIGHBOURS = {"AT", "BE", "CZ", "FR", "NL", "PL"}
 JAO_DIR = Path(__file__).resolve().parent / "backcast/jao"
 
+# Day-ahead trade limits of DE-LU on borders outside Core, MW, constant.
+# CH: ElCom, "ElCom in 2025: A brief overview" (May 2026), map of NTC as
+#     annual average 2025: 3867 and 1146 MW on the DE box; read as DE->CH
+#     3867, CH->DE 1146 (direction not labelled in the map; check).
+# DK: assumption, 2500 MW each way on DE-DK1 (no keyless source found;
+#     ENTSO-E Transparency "offered capacity" would give hourly values).
+#     DE-DK2 (Kontek, 600 MW) is a link in the model and already limited.
+NON_CORE_LIMITS = {  # neighbour bus prefix: (max export from DE, max import into DE)
+    "CH": (3867.0, 1146.0),
+    "DK0": (2500.0, 2500.0),
+}
+
 
 def fix_constraints_to_bounds(m):
     """Turn single-variable '-fix-' constraints into variable bounds; return rows moved."""
@@ -74,6 +86,41 @@ def custom_extra_functionality(n, snapshots, snakemake):
     # Your own constraints go here, e.g. m.add_constraints(...).
     if snakemake is not None and "week" in snakemake.wildcards.keys():
         add_core_net_position_limit(n, snapshots, snakemake.wildcards.week)
+        add_non_core_limits(n)
+
+
+def zone_export(n, neighbour):
+    """Linear expression: flow from DE-LU to buses whose name starts with
+    ``neighbour`` (positive = export from DE-LU), per snapshot."""
+    m = n.model
+    country = n.buses.country
+    export = 0
+    for comp, var in [("Line", "Line-s"), ("Link", "Link-p")]:
+        df = n.static(comp)
+        if df.empty or var not in m.variables:
+            continue
+        z0, z1 = df.bus0.map(country).isin(ZONE), df.bus1.map(country).isin(ZONE)
+        out = df.index[z0 & neighbour(df.bus1)]
+        inn = df.index[z1 & neighbour(df.bus0)]
+        v = m.variables[var]
+        dim = [d for d in v.dims if d != "snapshot"][0]
+        out = out.intersection(v.indexes[dim])
+        inn = inn.intersection(v.indexes[dim])
+        if len(out):
+            export = export + v.sel({dim: list(out)}).sum(dim)
+        if len(inn):
+            export = export - v.sel({dim: list(inn)}).sum(dim)
+    return export
+
+
+def add_non_core_limits(n):
+    """Bilateral limits of DE-LU on its non-Core borders (NON_CORE_LIMITS)."""
+    for prefix, (max_exp, max_imp) in NON_CORE_LIMITS.items():
+        export = zone_export(n, lambda b, p=prefix: b.str.startswith(p))
+        if isinstance(export, int):
+            continue
+        n.model.add_constraints(export <= max_exp, name=f"border-{prefix}-export-limit")
+        n.model.add_constraints(export >= -max_imp, name=f"border-{prefix}-import-limit")
 
 
 def add_core_net_position_limit(n, snapshots, week):
