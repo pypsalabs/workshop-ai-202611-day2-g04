@@ -223,7 +223,25 @@ def unit_commitment(n):
         n.generators_t.p_min_pu = n.generators_t.p_min_pu.drop(columns=idx, errors="ignore")
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
+def de_phs_40gwh(n):
+    """German pumped storage: real storage volume ~40 GWh instead of 138."""
+    su = n.storage_units
+    idx = su.index[su.bus.str.startswith("DE") & (su.carrier == "PHS")]
+    su.loc[idx, "max_hours"] = 40e3 / su.p_nom[idx].sum()
+
+
+def de_phs_daily(n):
+    """German pumped storage cycles daily: same state of charge at every
+    local midnight (added as a constraint in add_terminal_value)."""
+    n._phs_daily = True
+
+
+def de_phs_40gwh_daily(n):
+    de_phs_40gwh(n)
+    de_phs_daily(n)
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, de_phs_40gwh, de_phs_daily, de_phs_40gwh_daily, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
                                         lignite_and_ccgt, lignite_fuel_4, wind_correction_neighbours,
                                         wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,
@@ -231,7 +249,18 @@ EXPERIMENTS = {f.__name__: f for f in [base, unit_commitment, lignite_fuel_15, l
 
 
 def add_terminal_value(n, snapshots):
-    """Objective credit for water left at the end: - value * SOC(last hour)."""
+    """Objective credit for water left at the end: - value * SOC(last hour).
+    Also the daily-cycle constraint of de_phs_daily."""
+    if getattr(n, "_phs_daily", False):
+        su = n.storage_units
+        idx = list(su.index[su.bus.str.startswith("DE") & (su.carrier == "PHS")])
+        soc = n.model.variables["StorageUnit-state_of_charge"]
+        dim = [d for d in soc.dims if d != "snapshot"][0]
+        local = pd.DatetimeIndex(snapshots).tz_localize("UTC").tz_convert("Europe/Berlin")
+        mids = [t for t, l in zip(snapshots, local) if l.hour == 23]
+        for a, b in zip(mids[:-1], mids[1:]):
+            n.model.add_constraints(soc.sel({"snapshot": b, dim: idx}) - soc.sel({"snapshot": a, dim: idx}) == 0,
+                                    name=f"phs-daily-{b}")
     tv = getattr(n, "_terminal_value", None)
     if tv is None:
         return

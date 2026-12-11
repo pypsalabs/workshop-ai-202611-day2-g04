@@ -253,6 +253,23 @@ def set_res_bids(n: pypsa.Network) -> None:
     g.loc[res, "marginal_cost"] = RES_BID
 
 
+# --- German pumped storage ---------------------------------------------------
+# The model gives the German pumped storage plants 138 GWh (18.7 h at
+# 7.4 GW). Plants in Germany hold about 37-40 GWh and are designed for 4-8 h
+# (de.wikipedia "Pumpspeicherkraftwerk", 2020; Goldisthal 8.5, Schluchsee 6.1,
+# Markersbach 4.0 GWh). BDEW counts ~140 GWh, probably including plants abroad
+# feeding the German grid (Vianden, Vorarlberg), which are LU/AT in the model.
+# With 138 GWh the model shifts windy Monday energy to Thursday and the
+# German price on windy days stays at ~0.75 x the later price.
+DE_PHS_GWH = 40.0
+
+
+def set_german_phs_volume(n: pypsa.Network) -> None:
+    su = n.storage_units
+    idx = su.index[su.bus.str.startswith("DE") & (su.carrier == "PHS")]
+    su.loc[idx, "max_hours"] = DE_PHS_GWH * 1e3 / su.p_nom[idx].sum()
+
+
 # --- Line limits ------------------------------------------------------------
 # Share of the thermal rating usable for lines inside Germany (N-1 margin).
 # PyPSA-Eur default 0.7. Curtailment depends strongly on it.
@@ -287,6 +304,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     set_res_bids(n)
     split_small_solar(n)
     set_line_limit(n)
+    set_german_phs_volume(n)
 
     # Examples (remove the comment sign to try one):
     #
