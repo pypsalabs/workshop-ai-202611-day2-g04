@@ -18,6 +18,8 @@ Changes that need the full workflow (for example another number of nodes) go
 into a config file instead; see workshop/BACKCAST.md.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pypsa
@@ -101,6 +103,46 @@ FUEL_OF_CARRIER = {"CCGT": "gas", "OCGT": "gas", "coal": "coal", "oil": "oil"}
 # 1.5 (EWI 2020; Grimm/Zöttl 2025) to 5 (ElCom); Öko-Institut (2014) 3.1.
 MODEL_LIGNITE_FUEL = 7.9423
 LIGNITE_FUEL_EUR_MWH = 3.1
+
+
+# German gas plants by efficiency class. PyPSA-Eur fills missing plant
+# efficiencies with the new-build value (CCGT 0.57; 11.7 of 30.7 GW German
+# CCGT have none, 5.5 GW of them built before 1990) and merges each node's
+# plants into one generator at their mean efficiency, which makes the gas
+# merit order flat (20 GW between 118 and 126 EUR/MWh in January).
+# workshop/fit_gas_efficiency.py fills the gaps by commissioning decade from
+# the same plant database and splits each node into up to three classes.
+GAS_CLASSES_CSV = Path(__file__).resolve().parents[1] / "data/backcast/gas_efficiency_classes_DE.csv"
+GAS_VOM = {"CCGT": 5.744, "OCGT": 6.0111}  # EUR/MWh, costs_2025_processed.csv
+
+
+def split_gas_by_efficiency(n: pypsa.Network) -> None:
+    """Replace each German CCGT/OCGT generator by one per efficiency class.
+
+    The fuel and CO2 part of the marginal cost is scaled by the ratio of the
+    efficiencies; run before set_fuel_prices and set_must_run, which then
+    treat the new generators like any other of their carrier."""
+    cls = pd.read_csv(GAS_CLASSES_CSV)
+    g = n.generators
+    rows = []
+    for (bus, carrier), x in cls.groupby(["bus", "carrier"]):
+        gen = f"{bus} {carrier}"
+        if gen not in g.index or g.at[gen, "p_nom"] <= 0:
+            continue
+        old = g.loc[gen]
+        vom = GAS_VOM[carrier]
+        for c in x.itertuples():
+            new = old.copy()
+            new.name = f"{gen} e{c.cls}"
+            new["p_nom"] = old.p_nom * c.share
+            new["efficiency"] = c.efficiency
+            new["marginal_cost"] = vom + (old.marginal_cost - vom) * old.efficiency / c.efficiency
+            rows.append(new)
+        n.remove("Generator", gen)
+    new = pd.DataFrame(rows)
+    n.add("Generator", new.index, **{k: new[k].values for k in
+          ["bus", "carrier", "p_nom", "efficiency", "marginal_cost", "p_max_pu", "p_min_pu",
+           "build_year", "lifetime", "p_nom_extendable", "capital_cost"]})
 
 
 def monthly_fuel_prices() -> dict[str, list[float]]:
@@ -372,6 +414,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     move_offshore_to_real_seas(n)
     correct_wind_profiles(n)
+    split_gas_by_efficiency(n)
     set_fuel_prices(n)
     set_biomass_and_waste(n)
     set_must_run(n)
