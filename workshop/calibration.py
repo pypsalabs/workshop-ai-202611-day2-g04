@@ -144,6 +144,37 @@ def set_biomass_and_waste(n: pypsa.Network) -> None:
     g.loc[waste, ["p_min_pu", "p_max_pu"]] = share
 
 
+# --- Solar ------------------------------------------------------------------
+# Share of German PV capacity in plants below 100 kW (mostly rooftop). These
+# are neither controllable by grid operators (Redispatch 2.0 starts at
+# 100 kW) nor marketed directly (fixed feed-in tariff, no price response).
+# Approximate value from Marktstammdatenregister statistics; check it.
+SMALL_SOLAR_SHARE = 0.45
+# Curtailing them is a last resort: cost at the day-ahead price floor.
+SMALL_SOLAR_CURTAILMENT_COST = 500.0
+
+
+def split_small_solar(n: pypsa.Network, share: float = SMALL_SOLAR_SHARE) -> None:
+    """Split German solar into a controllable part and small plants that are not."""
+    g = n.generators
+    gens = g.index[
+        g.bus.str.startswith("DE") & g.carrier.isin(["solar", "solar-hsat"]) & (g.p_nom > 0)
+    ].intersection(n.generators_t.p_max_pu.columns)
+    small = pd.Index([f"{x} small" for x in gens])
+    pmax = n.generators_t.p_max_pu[gens].set_axis(small, axis=1)
+    n.add(
+        "Generator",
+        small,
+        bus=g.loc[gens, "bus"].values,
+        carrier=g.loc[gens, "carrier"].values,  # same carrier: still scored
+        p_nom=(g.loc[gens, "p_nom"] * share).values,
+        efficiency=g.loc[gens, "efficiency"].values,
+        marginal_cost=-SMALL_SOLAR_CURTAILMENT_COST,
+        p_max_pu=pmax,
+    )
+    n.generators.loc[gens, "p_nom"] *= 1 - share
+
+
 def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     Adjust the network before it is solved.
@@ -162,6 +193,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     correct_wind_profiles(n)
     set_fuel_prices(n)
     set_biomass_and_waste(n)
+    split_small_solar(n)
 
     # Examples (remove the comment sign to try one):
     #
