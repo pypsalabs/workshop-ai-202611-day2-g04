@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 """
-Build the results slides of the backcast group work.
+Build the two results slides of the backcast group work.
 
 Run:  pixi run python workshop/slides/make_slides.py
 
@@ -146,199 +146,76 @@ def slide(t, sub=None):
 L, T = Inches(0.6), Inches(1.6)  # content area
 CW, CH = W - Inches(1.2), H - Inches(2.3)
 
-# 1 title
+# ---- slide 1: results and changes ---------------------------------------------------------------
 s = prs.slides.add_slide(BLANK)
-text(s, L, Inches(2.2), CW, Inches(1.6),
-     ["Backcasting the German power system of 2025",
-      ("Calibrating day-ahead price and TSO-ordered curtailment", {"size": 22, "bold": False, "color": GREY})],
-     size=40, bold=True)
-text(s, L, Inches(4.6), CW, Inches(1.2),
-     [GROUP, ("PyPSA x AI workshop 2, PyPSA-Eur backcast  ·  test week 15–21 September 2025 handed in",
-              {"size": 16, "color": GREY})], size=20)
-
-# 2 task
-s = slide("The task", "Make a 100-node model of Germany (plus 9 neighbours) reproduce two observed quantities")
-text(s, L, T, Inches(6.2), CH, [
-    ("Day-ahead price DE-LU, hourly — from the market run (Germany as one price zone)", {"bullet": True}),
-    ("Wind and solar curtailment ordered by the TSOs, daily — grid run minus market run", {"bullet": True}),
-    ("Tuned on two training weeks: 6–12 January and 23–29 June 2025", {"bullet": True}),
-    ("Handed in: 15–21 September 2025, scored by the organisers", {"bullet": True}),
-], size=17)
-text(s, Inches(7.2), T, Inches(5.5), CH, [
-    ("Our rule for every change", {"bold": True, "size": 17}),
-    ("It must hold for any week of 2025: inputs from earlier years, published limits or physics — "
-     "not numbers fitted to the two training weeks.", {"size": 15}),
-    ("No observed outcomes of the test week", {"bold": True, "size": 17}),
-    ("Only what was known before the auction: fuel and CO2 prices, capacities, JAO trade limits. "
-     "September French nuclear interpolated from August and October.", {"size": 15}),
-], size=15)
-
-# 3 results at a glance
-s = slide("Results at a glance", "Training weeks: three of four scores clearly better than the baseline")
-table(s, [["", "Price MAE Jan", "Price MAE Jun", "Curtailment MAE Jan", "Curtailment MAE Jun"],
+text(s, Inches(0.45), Inches(0.25), Inches(12.4), Inches(0.6),
+     ["Backcasting Germany 2025: price and curtailment, calibrated"], size=26, bold=True)
+text(s, Inches(0.45), Inches(0.85), Inches(12.4), Inches(0.4),
+     [f"{GROUP}  ·  training weeks 6–12 Jan and 23–29 Jun 2025  ·  test week 15–21 Sep handed in"],
+     size=13, color=GREY)
+table(s, [["", "Price MAE Jan", "Price MAE Jun", "Curt. MAE Jan", "Curt. MAE Jun"],
           ["Baseline", "22.2", "18.7", "20.4", "72.5"],
-          ["Final model", "13.6", "14.5", "21.3", "18.1"],
+          ["Final", "13.6", "14.5", "21.3", "18.1"],
           ["Change", "−39 %", "−22 %", "+4 %", "−75 %"]],
-      L, T, Inches(7.4), col_w=[0.2, 0.2, 0.2, 0.2, 0.2], size=14, hl_rows=(2,))
-text(s, Inches(8.3), T, Inches(4.5), Inches(2.2), [
-    ("EUR/MWh (price, hourly) and GWh/day (curtailment, daily)", {"size": 12, "color": GREY}),
-    ("January price bias +3.0 → −0.5 EUR/MWh, correlation 0.83 → 0.93", {"bullet": True, "size": 14}),
-    ("June: negative prices now modelled (42 h, observed 32)", {"bullet": True, "size": 14}),
-], size=14)
-image(s, OUT / "score_progress.png", L, Inches(3.4), CW, Inches(3.6))
-caption(s, "Scores after each step, each measured on the model of that day (steps of both group members).")
+      Inches(0.45), Inches(1.35), Inches(6.9), col_w=[0.2, 0.2, 0.2, 0.2, 0.2], size=12, hl_rows=(2,))
+image(s, OUT / "score_progress.png", Inches(0.35), Inches(3.05), Inches(7.1), Inches(3.0))
+text(s, Inches(0.45), Inches(6.1), Inches(6.9), Inches(1.2), [
+    ("Price in EUR/MWh (hourly), curtailment in GWh/day. Line chart: scores after each step of both group "
+     "members. January bias +3.0 → −0.5, correlation 0.83 → 0.93; June 42 negative-price hours (obs. 32).",
+     {"size": 10.5, "color": GREY}),
+], size=10.5)
+text(s, Inches(7.7), Inches(1.35), Inches(5.3), Inches(4.6), [
+    ("What we changed — every change holds for any week", {"bold": True, "size": 14, "color": BLUE, "space": 4}),
+    ("Wind: offshore into the right sea (Baltic 7.4 → 1.85 GW), capacity factor 0.48 → 0.34; onshore "
+     "peaks 0.78 → 0.62", {"bullet": True, "size": 12, "space": 3}),
+    ("Prices: gas, coal, oil, CO2 by month (World Bank, ECB, EU ETS); lignite at short-run cost 3.1 EUR/MWh",
+     {"bullet": True, "size": 12, "space": 3}),
+    ("Plants: must-run by month (2024), hard coal ≤ 10 GW, lignite ≤ 13.7 GW, French nuclear by month, "
+     "biomass 3.3–5.2 GW, pumped storage 40 GWh, gas efficiency classes", {"bullet": True, "size": 12, "space": 3}),
+    ("Trade: JAO flow-based limits per hour (net positions, MaxBex), CH and DK limits — published before "
+     "the auction", {"bullet": True, "size": 12, "space": 3}),
+    ("Bids: wind and solar at −2 EUR/MWh, small rooftop PV price-independent → negative prices",
+     {"bullet": True, "size": 12, "space": 3}),
+    ("No observed data of the test week used.", {"size": 11, "color": GREY, "space": 2}),
+], size=12)
+text(s, Inches(7.7), Inches(4.75), Inches(5.3), Inches(1.6), [
+    ("Test week 15–21 September (handed in)", {"bold": True, "size": 14, "color": BLUE, "space": 4}),
+    ("Mean price 39.3 EUR/MWh (−2 to 95), 34 negative hours", {"bullet": True, "size": 12, "space": 2}),
+    ("Curtailment 457 GWh, peak 11 GW; windy Mon–Tue at 16 EUR/MWh", {"bullet": True, "size": 12, "space": 2}),
+    ("Net export 754 GWh, mostly to Czechia and Poland", {"bullet": True, "size": 12, "space": 2}),
+], size=12)
 
-# 4-5 before/after
-for week, name, note in [
-    ("2025-01-06", "January",
-     "Windy Monday/Tuesday now close (bias +11/+13, was +59/+35 mid-way); from Wednesday too flat; curtailment about half the observed."),
-    ("2025-06-23", "June",
-     "Midday prices now drop below zero; curtailment from 3.2× to 1.4× the observed total, still too spiky."),
-]:
-    s = slide(f"{name}: baseline against final model", "Observed in black, model in blue")
-    image(s, BASE / week / "comparison.png", L, T, CW / 2 - Inches(0.1), CH - Inches(0.3))
-    image(s, FIG / f"comparison_{week}.png", L + CW / 2 + Inches(0.1), T, CW / 2 - Inches(0.1), CH - Inches(0.3))
-    text(s, L, Inches(1.45), Inches(3), Inches(0.3), [("Baseline", {"bold": True})], size=13, color=GREY)
-    text(s, L + CW / 2 + Inches(0.1), Inches(1.45), Inches(3), Inches(0.3), [("Final model", {"bold": True})],
-         size=13, color=BLUE)
-    caption(s, note)
-
-# 6 wind
-s = slide("What we changed (1/3): wind", "The weather-based profiles overstated offshore and made onshore too peaky")
-image(s, FIG / "profiles/wind_correction.png", L, T, Inches(7.2), CH)
-text(s, Inches(8.1), T, Inches(4.7), CH, [
-    ("Offshore moved to the right sea: Baltic 7.4 → 1.85 GW, North Sea the rest", {"bullet": True}),
-    ("Offshore capacity factor 0.48 → 0.34 (measured 0.32 after curtailment)", {"bullet": True}),
-    ("Onshore: same annual mean (0.18), peaks 0.78 → 0.62", {"bullet": True}),
-    ("Fitted on 2025 without September, from fleet statistics only", {"bullet": True}),
-], size=15)
-
-# 7 prices & fleet
-s = slide("What we changed (2/3): prices and plants", "Monthly inputs instead of flat cost data; plants as they run")
-image(s, FIG / "profiles/fuel_co2_prices.png", L, T, Inches(6.1), Inches(3.5))
-image(s, FIG / "profiles/fleet_by_month.png", Inches(6.8), T, Inches(6.1), Inches(3.5))
-text(s, L, Inches(5.25), CW, Inches(2), [
-    ("Gas, coal, oil, CO2 by month (World Bank, ECB, EU ETS); lignite at its short-run fuel cost 3.1 EUR/MWh",
-     {"bullet": True}),
-    ("Must-run of lignite, coal and gas by month (10th percentile of 2024); hard coal ≤ 10 GW, lignite ≤ 13.7 GW",
-     {"bullet": True}),
-    ("French nuclear by month (51–56 GW winter, 40 GW summer); biomass 3.3–5.2 GW; waste 1 GW; "
-     "German pumped storage 40 GWh instead of 138; gas plants in efficiency classes", {"bullet": True}),
-], size=14)
-
-# 8 trade & bids
-s = slide("What we changed (3/3): trade and bids", "Germany could export up to 30 GW at noon — the market allowed about 15")
-image(s, FIG / "profiles/trade_limits.png", L, T, Inches(7.6), CH)
-text(s, Inches(8.5), T, Inches(4.3), CH, [
-    ("JAO flow-based limits per hour: net position of every Core zone and bilateral MaxBex — "
-     "published before the auction, so also used for the test week", {"bullet": True}),
-    ("Switzerland 3.9 / 1.1 GW (ElCom), Denmark 2.5 GW", {"bullet": True}),
-    ("Wind and solar bid −2 EUR/MWh (median negative price 2024); small rooftop PV price-independent",
-     {"bullet": True}),
-    ("→ negative prices possible; June curtailment 736 → 320 GWh (observed 230)", {"bullet": True, "bold": True}),
-], size=15)
-
-# 9 january
-s = slide("Why January was hard — and what fixed it", "Dispatch right, price wrong on the windy days")
-image(s, FIG / "diagnosis_2025-01-06.png", L, T, Inches(5.6), CH)
-text(s, Inches(6.5), T, Inches(6.3), CH, [
-    ("The problem (mid-way)", {"bold": True, "size": 17, "color": BLUE}),
-    ("On windy 6–7 January the model ran German plants as they really ran, but the price was 35–60 EUR/MWh "
-     "too high; the whole west (FR, BE, NL) 30–40 too expensive", {"bullet": True}),
-    ("Cause: German gas CHP ran 7.9 GW in reality, 2.6 GW in the model; coal ran instead, and oversized "
-     "pumped storage (138 GWh) carried Monday's wind into Thursday's prices", {"bullet": True}),
-    ("What fixed it", {"bold": True, "size": 17, "color": BLUE}),
-    ("Winter must-run, coal caps, pumped storage 40 GWh, lignite short-run cost, JAO MaxBex", {"bullet": True}),
-    ("Monday/Tuesday bias now +11 / +13; Belgium 58 (obs. 59), Netherlands 61 (obs. 69)", {"bullet": True}),
-    ("What remains", {"bold": True, "size": 17, "color": BLUE}),
-    ("From Wednesday too flat: standard deviation 9 vs 23 EUR/MWh, evening peaks of 140–165 missed; "
-     "France on windy days now too cheap (37 vs 55)", {"bullet": True}),
-], size=14)
-
-# 10 curtailment
-s = slide("Curtailment: where and what", "Model offshore-heavy and concentrated at one North Sea node")
-image(s, FIG / "curtailment/curtailment_daily.png", L, T, CW, Inches(2.6))
-image(s, FIG / "curtailment/curtailment_map.png", L, Inches(4.3), Inches(6.6), Inches(2.6))
-text(s, Inches(7.4), Inches(4.3), Inches(5.4), Inches(2.6), [
-    ("Offshore 51–57 % of the model's curtailment; node DE0 36AC 60–75 %", {"bullet": True}),
-    ("100 nodes hide bottlenecks inside nodes (e.g. Büttel–Wilster); only a few lines ever bind", {"bullet": True}),
-    ("Line limit 0.6 / 0.65 / 0.7 only shifts error between January and June → kept at 0.7", {"bullet": True}),
-], size=14)
-
-# 11-12 test week
-s = slide("Test week 15–21 September: what we predict", "Model only — observed data stays with the organisers")
-image(s, FIG / "test_week/price_curtailment.png", L, T, Inches(8.0), CH)
-text(s, Inches(8.9), T, Inches(3.9), CH, [
-    ("Mean price 39.3 EUR/MWh (−2 to 95)", {"bullet": True}),
-    ("34 negative-price hours", {"bullet": True}),
-    ("Curtailment 457 GWh, peak 11 GW", {"bullet": True}),
-    ("Windy Monday–Tuesday: 16 EUR/MWh, exports 250 GWh/day", {"bullet": True}),
-    ("From Wednesday gas sets evening peaks of 85–95", {"bullet": True}),
-], size=15)
-s = slide("Test week: supply and trade", "Wind-rich week; Germany a net exporter (754 GWh), mostly to Czechia and Poland")
-image(s, FIG / "test_week/generation_mix.png", L, T, Inches(6.6), CH)
-image(s, FIG / "test_week/trade.png", Inches(7.2), T, Inches(5.6), Inches(2.6))
-text(s, Inches(7.4), Inches(4.5), Inches(5.4), Inches(2.4), [
-    ("Supply 9.8 TWh for 8.5 TWh German load: onshore wind 3.6, solar 2.4, offshore 1.0 TWh", {"bullet": True}),
-    ("Exports to Czechia 444 and Poland 406 GWh; imports from Denmark 319 GWh", {"bullet": True}),
-    ("Price set abroad or by storage in 114 of 168 hours", {"bullet": True}),
-], size=14)
-
-# 13 not adopted
-s = slide("Tested and not adopted", "Each tried on both training weeks; kept out when the gain was not robust or not founded")
-table(s, [["Idea", "Price MAE Jan / Jun", "Why not"],
-          ["Water values for reservoirs", "28.8 / 14.6", "worse"],
-          ["Unit commitment (start-up costs)", "24.4 / 14.5", "price stays flat"],
-          ["French nuclear as offer steps (2024)", "22.3 / 14.7", "January worse"],
-          ["German wind correction for neighbours", "27.8 / 14.7", "curve not fitted to their fleets"],
-          ["Gas efficiency terciles (own variant)", "21.4 / 14.9", "no robust gain"],
-          ["Heat-led gas CHP with heat credit", "14.2 / 14.5", "+0.2 for an extra mechanism"],
-          ["Line limit 0.6 instead of 0.7", "curtailment 14.4 / 24.1", "shifts error between weeks"],
-          ["Offshore at real landing points", "curtailment 27.8 / 16.6", "needs the grid at Büttel fixed too"]],
-      L, T, CW, col_w=[0.42, 0.24, 0.34], size=14)
-caption(s, "All of them remain in workshop/experiment.py or as switches in calibration.py.")
-
-# 14 final statements
-s = slide("Final statements")
-text(s, L, Inches(1.4), Inches(6.1), Inches(5.8), [
-    ("What worked", {"bold": True, "size": 19, "color": BLUE}),
-    ("Inputs from real data beat parameter tuning: monthly fuel/CO2 prices, published trade limits, "
-     "must-run from 2024, the real fleet", {"bullet": True}),
-    ("Price errors down 39 % (Jan) and 22 % (Jun); June curtailment down 75 %; negative prices now appear",
-     {"bullet": True}),
-    ("Diagnose before changing: compare dispatch, flows and price setters with what really ran — "
-     "that found the winter must-run, the biggest single gain (January price MAE 18.2 → 14.4 in that step)", {"bullet": True}),
-    ("What remains", {"bold": True, "size": 19, "color": BLUE}),
-    ("Price too flat within the day: no evening peaks, no deep negative prices (a linear, perfect-foresight model)",
-     {"bullet": True}),
-    ("Neighbours outside the model (GB, Nordics, Italy, Spain) are missing; France too cheap on windy days", {"bullet": True}),
-    ("January curtailment about half the observed: 100 nodes hide the real bottlenecks", {"bullet": True}),
-], size=15)
-text(s, Inches(7.1), Inches(1.4), Inches(5.7), Inches(5.8), [
-    ("Lessons", {"bold": True, "size": 19, "color": BLUE}),
-    ("A correct input can make a score worse when it removes an error that hid another one "
-     "(neighbour wind, offshore at Büttel)", {"bullet": True}),
-    ("Two-week training sets invite overfitting: we kept only changes that hold for any week", {"bullet": True}),
-    ("Working in parallel on one file costs time: we solved the must-run problem twice", {"bullet": True}),
-    ("Next steps", {"bold": True, "size": 19, "color": BLUE}),
-    ("More German nodes (or explicit landing-point bottlenecks) for curtailment", {"bullet": True}),
-    ("External zones (GB, NO, SE) priced from forward prices known before the auction", {"bullet": True}),
-], size=15)
-
-# 15 reproducibility
-s = slide("How to reproduce", "Everything is in the group repository")
-text(s, L, T, CW, CH, [
-    ("pixi run snakemake backcast_all backcast_test -c4 --configfile config/config.backcast.yaml",
-     {"size": 14, "color": BLUE}),
-    ("workshop/calibration.py — all model changes, each with its source and reason", {"bullet": True}),
-    ("data/custom_extra_functionality.py — JAO and border limits; data/backcast/jao/ — limits per week",
-     {"bullet": True}),
-    ("workshop/experiment.py — quick market-run tests of every idea tried", {"bullet": True}),
-    ("workshop/diagnose_week.py, plot_profiles.py, plot_curtailment.py, report_test_week.py — figures",
-     {"bullet": True}),
-    ("workshop/submission/2025-09-15.csv — the handed-in predictions", {"bullet": True}),
-    ("git log — every step with its scores and the reason it was kept or dropped", {"bullet": True}),
-], size=16)
+# ---- slide 2: fit and conclusions ------------------------------------------------------------------
+s = prs.slides.add_slide(BLANK)
+text(s, Inches(0.45), Inches(0.25), Inches(12.4), Inches(0.6),
+     ["How well it fits — and what we conclude"], size=26, bold=True)
+text(s, Inches(0.45), Inches(0.85), Inches(6.6), Inches(0.4),
+     ["Final model (blue) against observed (black): January above, June below"], size=13, color=GREY)
+image(s, FIG / "comparison_2025-01-06.png", Inches(0.3), Inches(1.25), Inches(4.35), Inches(3.05))
+image(s, FIG / "comparison_2025-06-23.png", Inches(0.3), Inches(4.3), Inches(4.35), Inches(3.05))
+text(s, Inches(4.95), Inches(1.25), Inches(8.0), Inches(6.1), [
+    ("What worked", {"bold": True, "size": 15, "color": BLUE, "space": 3}),
+    ("Real inputs beat tuning: monthly prices, published trade limits, 2024 must-run, the real fleet",
+     {"bullet": True, "size": 13, "space": 3}),
+    ("Diagnosing dispatch against reality found the biggest lever: winter gas CHP ran 7.9 GW, the model "
+     "2.6 → January price MAE 18.2 → 14.4 in one step", {"bullet": True, "size": 13, "space": 3}),
+    ("What remains", {"bold": True, "size": 15, "color": BLUE, "space": 3}),
+    ("Price too flat within the day: evening peaks of 140–165 and deep negative prices missed "
+     "(linear model, perfect foresight)", {"bullet": True, "size": 13, "space": 3}),
+    ("January curtailment half the observed: 100 nodes hide bottlenecks (e.g. Büttel–Wilster); "
+     "neighbours GB, Nordics, Italy, Spain missing", {"bullet": True, "size": 13, "space": 3}),
+    ("Tested, not adopted", {"bold": True, "size": 15, "color": BLUE, "space": 3}),
+    ("Water values, unit commitment, French nuclear offer steps, neighbour wind correction, line limit "
+     "0.6, offshore at landing points — no robust gain or only shifting error between the weeks",
+     {"bullet": True, "size": 13, "space": 3}),
+    ("Lessons and next steps", {"bold": True, "size": 15, "color": BLUE, "space": 3}),
+    ("A correct input can worsen a score when it removes an error that hid another one", {"bullet": True,
+     "size": 13, "space": 3}),
+    ("Next: more German nodes for curtailment; external zones priced from forward prices",
+     {"bullet": True, "size": 13, "space": 3}),
+    ("Reproduce: workshop/calibration.py, git log (each step with scores and reason)",
+     {"size": 10.5, "color": GREY, "space": 0}),
+], size=11.5)
 
 pptx = OUT / "backcast_results.pptx"
 prs.save(pptx)
