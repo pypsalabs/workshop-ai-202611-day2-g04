@@ -20,7 +20,12 @@ the solve needs, so it fits on laptops with 8 GB:
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import xarray as xr
+
+ZONE = {"DE", "LU"}  # bidding zone DE-LU
+CORE_NEIGHBOURS = {"AT", "BE", "CZ", "FR", "NL", "PL"}
+JAO_DIR = Path(__file__).resolve().parent / "backcast/jao"
 
 
 def fix_constraints_to_bounds(m):
@@ -67,3 +72,43 @@ def custom_extra_functionality(n, snapshots, snakemake):
         m._solver_dir = solver_dir
 
     # Your own constraints go here, e.g. m.add_constraints(...).
+    if snakemake is not None and "week" in snakemake.wildcards.keys():
+        add_core_net_position_limit(n, snapshots, snakemake.wildcards.week)
+
+
+def add_core_net_position_limit(n, snapshots, week):
+    """Keep the DE-LU net position towards the Core neighbours inside the
+    flow-based limits JAO published for the day-ahead auction (maxNetPos,
+    fetched by workshop/fetch_jao_netpos.py). JAO sign: positive = export."""
+    fn = JAO_DIR / f"maxNetPos_{week}.csv"
+    if not fn.exists():
+        raise FileNotFoundError(
+            f"{fn} missing: run `pixi run python workshop/fetch_jao_netpos.py {week}`"
+        )
+    lim = pd.read_csv(fn, index_col=0, parse_dates=True).reindex(snapshots)
+    lim = lim[["minDE", "maxDE"]].interpolate().bfill().ffill()
+
+    m = n.model
+    country = n.buses.country
+    export = 0
+    for comp, var in [("Line", "Line-s"), ("Link", "Link-p")]:
+        df = n.static(comp)
+        if df.empty or var not in m.variables:
+            continue
+        c0, c1 = df.bus0.map(country), df.bus1.map(country)
+        out = df.index[c0.isin(ZONE) & c1.isin(CORE_NEIGHBOURS)]
+        inn = df.index[c1.isin(ZONE) & c0.isin(CORE_NEIGHBOURS)]
+        v = m.variables[var]
+        dim = [d for d in v.dims if d != "snapshot"][0]
+        out = out.intersection(v.indexes[dim])
+        inn = inn.intersection(v.indexes[dim])
+        if len(out):
+            export = export + v.sel({dim: list(out)}).sum(dim)
+        if len(inn):
+            export = export - v.sel({dim: list(inn)}).sum(dim)
+    max_export = xr.DataArray(-lim.minDE.values, coords={"snapshot": snapshots})
+    max_import = xr.DataArray(lim.maxDE.values, coords={"snapshot": snapshots})
+    m.add_constraints(export <= max_export, name="core-netpos-export-limit")
+    m.add_constraints(export >= -max_import, name="core-netpos-import-limit")
+    print(f"Core net position limit for DE-LU, week {week}: export "
+          f"{max_export.min().item():.0f}-{max_export.max().item():.0f} MW", flush=True)

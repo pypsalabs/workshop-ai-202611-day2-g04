@@ -133,8 +133,8 @@ for c in cats:
 ax.set_yticks([])
 ax.grid(False)
 ax.set_title("What sets the model price in Germany", loc="left")
-st.legend_squares(ax, [(pal[c], c) for c in cats], loc="upper left",
-                  bbox_to_anchor=(1.0, 1.4), fontsize=7.5)
+st.legend_squares(ax, [(pal[c], c) for c in cats], loc="upper left", ncol=2,
+                  bbox_to_anchor=(1.0, 1.6), fontsize=7, columnspacing=0.8)
 
 import matplotlib.dates as mdates  # noqa: E402
 
