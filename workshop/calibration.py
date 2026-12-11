@@ -197,9 +197,10 @@ def split_small_solar(n: pypsa.Network, share: float = SMALL_SOLAR_SHARE) -> Non
 # The model has one availability for the whole year (71.5 %, 47 GW). EDF
 # schedules refuelling and maintenance in summer, so the available fleet is
 # high in winter and low in summer. Monthly 95th percentile of hourly French
-# nuclear output in 2024 (Energy-Charts), GW, stands for the available
-# capacity (the fleet runs below it only in low-price hours).
-FR_NUCLEAR_GW = [51.2, 48.0, 42.7, 42.4, 41.5, 40.3, 42.2, 42.6, 41.8, 44.7, 49.5, 52.6]
+# nuclear output in 2025 (Energy-Charts public_power), GW, stands for the
+# available capacity (the fleet runs below it only in low-price hours).
+# September (test week) was not downloaded: mean of August and October.
+FR_NUCLEAR_GW = [55.9, 49.8, 47.0, 42.8, 40.1, 40.9, 43.3, 42.8, 44.7, 46.6, 51.9, 55.4]
 
 
 def set_french_nuclear(n: pypsa.Network) -> None:
