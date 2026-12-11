@@ -175,6 +175,36 @@ def split_small_solar(n: pypsa.Network, share: float = SMALL_SOLAR_SHARE) -> Non
     n.generators.loc[gens, "p_nom"] *= 1 - share
 
 
+# --- Must-run and bids below zero -------------------------------------------
+# German net generation in the 457 hours with negative day-ahead prices of
+# 2024 (Energy-Charts): lignite never below 2.52 GW, gas 1.07 GW (combined
+# heat and power), hard coal 0.24 GW. These floors stand for heat supply and
+# system services and become minimum outputs of the German fleets.
+MUST_RUN_GW = {"lignite": 2.52, "CCGT": 1.07, "coal": 0.24}
+
+# Wind and solar under the market premium offer just below zero (median
+# negative price of 2024: -2 EUR/MWh), in all countries of the model.
+RES_CARRIERS = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat"]
+RES_BID = -2.0
+# Small German PV on fixed tariffs keeps its own bid (split_small_solar).
+
+
+def set_must_run(n: pypsa.Network) -> None:
+    g = n.generators
+    de = g.bus.str.startswith("DE")
+    for carrier, gw in MUST_RUN_GW.items():
+        idx = de & (g.carrier == carrier)
+        g.loc[idx, "p_min_pu"] = gw * 1e3 / g.p_nom[idx].sum()
+
+
+def set_res_bids(n: pypsa.Network) -> None:
+    """Wind and solar in direct marketing bid RES_BID; the small German PV
+    split off by split_small_solar keeps its own (price-independent) bid."""
+    g = n.generators
+    res = g.carrier.isin(RES_CARRIERS) & ~g.index.str.endswith(" small")
+    g.loc[res, "marginal_cost"] = RES_BID
+
+
 def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     Adjust the network before it is solved.
@@ -193,6 +223,8 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     correct_wind_profiles(n)
     set_fuel_prices(n)
     set_biomass_and_waste(n)
+    set_must_run(n)
+    set_res_bids(n)
     split_small_solar(n)
 
     # Examples (remove the comment sign to try one):
