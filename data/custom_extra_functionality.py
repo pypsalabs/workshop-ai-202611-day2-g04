@@ -86,7 +86,46 @@ def custom_extra_functionality(n, snapshots, snakemake):
     # Your own constraints go here, e.g. m.add_constraints(...).
     if snakemake is not None and "week" in snakemake.wildcards.keys():
         add_core_net_position_limit(n, snapshots, snakemake.wildcards.week)
+        add_core_limits_all_zones(n, snapshots, snakemake.wildcards.week)
         add_non_core_limits(n)
+
+
+CORE_ZONES = {"DE": {"DE", "LU"}, "AT": {"AT"}, "BE": {"BE"}, "CZ": {"CZ"},
+              "FR": {"FR"}, "NL": {"NL"}, "PL": {"PL"}}
+
+
+def add_core_limits_all_zones(n, snapshots, week):
+    """Net position of every other Core zone in the model towards the Core
+    zones, inside JAO's maxNetPos limits (same file as for DE-LU)."""
+    lim = pd.read_csv(JAO_DIR / f"maxNetPos_{week}.csv", index_col=0, parse_dates=True)
+    lim = lim.reindex(snapshots).interpolate().bfill().ffill()
+    m = n.model
+    country = n.buses.country
+    zone_of = {c: z for z, cs in CORE_ZONES.items() for c in cs}
+    for z, members in CORE_ZONES.items():
+        if z == "DE":
+            continue  # add_core_net_position_limit
+        others = {c for c in zone_of if zone_of[c] != z}
+        export = 0
+        for comp, var in [("Line", "Line-s"), ("Link", "Link-p")]:
+            df = n.static(comp)
+            if df.empty or var not in m.variables:
+                continue
+            c0, c1 = df.bus0.map(country), df.bus1.map(country)
+            v = m.variables[var]
+            dim = [d for d in v.dims if d != "snapshot"][0]
+            out = df.index[c0.isin(members) & c1.isin(others)].intersection(v.indexes[dim])
+            inn = df.index[c1.isin(members) & c0.isin(others)].intersection(v.indexes[dim])
+            if len(out):
+                export = export + v.sel({dim: list(out)}).sum(dim)
+            if len(inn):
+                export = export - v.sel({dim: list(inn)}).sum(dim)
+        if isinstance(export, int):
+            continue
+        max_exp = xr.DataArray(-lim[f"min{z}"].values, coords={"snapshot": snapshots})
+        max_imp = xr.DataArray(lim[f"max{z}"].values, coords={"snapshot": snapshots})
+        m.add_constraints(export <= max_exp, name=f"core-netpos-{z}-export-limit")
+        m.add_constraints(export >= -max_imp, name=f"core-netpos-{z}-import-limit")
 
 
 def zone_export(n, neighbour):

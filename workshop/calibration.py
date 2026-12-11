@@ -176,11 +176,14 @@ def split_small_solar(n: pypsa.Network, share: float = SMALL_SOLAR_SHARE) -> Non
 
 
 # --- Must-run and bids below zero -------------------------------------------
-# German net generation in the 457 hours with negative day-ahead prices of
-# 2024 (Energy-Charts): lignite never below 2.52 GW, gas 1.07 GW (combined
-# heat and power), hard coal 0.24 GW. These floors stand for heat supply and
-# system services and become minimum outputs of the German fleets.
-MUST_RUN_GW = {"lignite": 2.52, "CCGT": 1.07, "coal": 0.24}
+# Must-run of German thermal fleets per month: lowest hourly output of each
+# month of 2024 (Energy-Charts public_power), GW. Stands for heat-led CHP
+# (higher in winter), system services and industrial plants.
+MUST_RUN_MONTHLY_GW = {
+    "lignite": [3.31, 3.38, 3.02, 2.53, 2.77, 2.63, 3.03, 2.95, 2.94, 3.95, 3.23, 2.83],
+    "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
+    "CCGT": [2.33, 3.12, 1.88, 1.79, 1.27, 1.10, 1.08, 1.12, 1.20, 1.46, 2.48, 2.40],
+}
 
 # Wind and solar under the market premium offer just below zero (median
 # negative price of 2024: -2 EUR/MWh), in all countries of the model.
@@ -190,11 +193,18 @@ RES_BID = -2.0
 
 
 def set_must_run(n: pypsa.Network) -> None:
+    """Minimum output of German lignite, hard coal and gas, per snapshot by month."""
     g = n.generators
     de = g.bus.str.startswith("DE")
-    for carrier, gw in MUST_RUN_GW.items():
-        idx = de & (g.carrier == carrier)
-        g.loc[idx, "p_min_pu"] = gw * 1e3 / g.p_nom[idx].sum()
+    month = n.snapshots.month - 1
+    for carrier, gws in MUST_RUN_MONTHLY_GW.items():
+        idx = g.index[de & (g.carrier == carrier)]
+        share = np.array(gws)[month] * 1e3 / g.p_nom[idx].sum()
+        n.generators_t.p_min_pu = pd.concat(
+            [n.generators_t.p_min_pu.drop(columns=idx, errors="ignore").reindex(n.snapshots),
+             pd.DataFrame(np.tile(share[:, None], len(idx)), index=n.snapshots, columns=idx)],
+            axis=1,
+        )
 
 
 def set_res_bids(n: pypsa.Network) -> None:

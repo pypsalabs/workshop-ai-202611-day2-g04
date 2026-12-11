@@ -1,0 +1,184 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+Quick sensitivity tests on the market run, outside Snakemake.
+
+Run:  pixi run python workshop/experiment.py <name> [<name> ...]
+
+Each named experiment is a function that changes the network after
+``calibrate()``; the week is then solved like ``solve_week`` does it (market
+variant only, same constraints) and the price is scored. Nothing is written
+to results/. Use it to see what a change does before putting it into
+calibration.py. Price only: curtailment needs the grid run as well.
+"""
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pypsa
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "workshop"))
+
+import calibration as cal  # noqa: E402
+from data.custom_extra_functionality import custom_extra_functionality  # noqa: E402
+from scripts.backcast.common import week_window  # noqa: E402
+from scripts.backcast.solve_week import (  # noqa: E402
+    cut_week,
+    drop_unused,
+    merge_price_zone,
+    prepare_dispatch,
+)
+
+WEEKS = ["2025-01-06", "2025-06-23"]
+SOLVER = dict(solver_name="copt", solver_options={"Threads": 4, "LpMethod": 2, "Crossover": 1})
+
+
+# --- experiments --------------------------------------------------------------
+def base(n):
+    pass
+
+
+def thermal_availability(n, factor=0.85):
+    """Planned and forced outages: thermal fleets available at `factor`."""
+    g = n.generators
+    th = g.carrier.isin(["CCGT", "OCGT", "coal", "lignite", "oil", "nuclear"])
+    g.loc[th, "p_max_pu"] = g.loc[th, "p_max_pu"].clip(upper=factor)
+    g.loc[th, "p_min_pu"] = g.loc[th, "p_min_pu"].clip(upper=factor)
+
+
+def storage_not_cyclic(n):
+    """Storage ends the window at its start level, not freely (cyclic off,
+    initial = final fixed at half)."""
+    su = n.storage_units
+    su["cyclic_state_of_charge"] = False
+    su["state_of_charge_initial"] = 0.5 * su.p_nom * su.max_hours
+
+
+def water_value(month):
+    """EUR/MWh: marginal cost of a CCGT (efficiency 0.55) in that month,
+    fuel and CO2 included; what one MWh of stored water replaces."""
+    gas = cal.monthly_fuel_prices()["gas"][month - 1]
+    return (gas + 74 * 0.198) / 0.55 + 5.7
+
+
+def _reservoirs(n, min_hours):
+    su = n.storage_units
+    return su.index[(su.carrier == "hydro") | ((su.carrier == "PHS") & (su.max_hours >= min_hours))]
+
+
+def _value_reservoirs(n, min_hours):
+    idx = _reservoirs(n, min_hours)
+    su = n.storage_units
+    su.loc[idx, "cyclic_state_of_charge"] = False
+    su.loc[idx, "state_of_charge_initial"] = 0.5 * su.p_nom[idx] * su.max_hours[idx]
+    n._terminal_value = (idx, water_value(n.snapshots[len(n.snapshots) // 2].month))
+
+
+def water_value_hydro(n):
+    _value_reservoirs(n, min_hours=1e9)  # only reservoirs without pumps
+
+
+def water_value_hydro_phs48(n):
+    _value_reservoirs(n, min_hours=48)  # plus pumped storage with >= 48 h
+
+
+MUST_RUN_MONTHLY_GW = {  # 2024 monthly minimum of hourly output, Energy-Charts
+    "lignite": [3.31, 3.38, 3.02, 2.53, 2.77, 2.63, 3.03, 2.95, 2.94, 3.95, 3.23, 2.83],
+    "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
+    "CCGT": [2.33, 3.12, 1.88, 1.79, 1.27, 1.10, 1.08, 1.12, 1.20, 1.46, 2.48, 2.40],
+}
+
+
+def coal_available_10gw(n):
+    g = n.generators
+    idx = g.bus.str.startswith("DE") & (g.carrier == "coal")
+    g.loc[idx, "p_max_pu"] = 10.0e3 / g.p_nom[idx].sum()
+
+
+def must_run_monthly(n):
+    g = n.generators
+    month = n.snapshots[len(n.snapshots) // 2].month
+    for carrier, gws in MUST_RUN_MONTHLY_GW.items():
+        idx = g.bus.str.startswith("DE") & (g.carrier == carrier)
+        g.loc[idx, "p_min_pu"] = gws[month - 1] * 1e3 / g.p_nom[idx].sum()
+
+
+def coal10_and_must_run(n):
+    coal_available_10gw(n)
+    must_run_monthly(n)
+
+
+def phs_hours(n, hours):
+    su = n.storage_units
+    idx = su.carrier == "PHS"
+    su.loc[idx, "max_hours"] = su.loc[idx, "max_hours"].clip(upper=hours)
+
+
+def phs_max_8h(n):
+    phs_hours(n, 8)
+
+
+def phs_max_12h(n):
+    phs_hours(n, 12)
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
+                                        water_value_hydro, water_value_hydro_phs48,
+                                        coal_available_10gw, must_run_monthly, coal10_and_must_run]}
+
+
+def add_terminal_value(n, snapshots):
+    """Objective credit for water left at the end: - value * SOC(last hour)."""
+    tv = getattr(n, "_terminal_value", None)
+    if tv is None:
+        return
+    idx, value = tv
+    soc = n.model.variables["StorageUnit-state_of_charge"]
+    dim = [d for d in soc.dims if d != "snapshot"][0]
+    last = soc.sel({"snapshot": snapshots[-1], dim: list(idx)})
+    n.model.objective = n.model.objective - value * last.sum()
+
+
+def run(name, week):
+    n = pypsa.Network(ROOT / "resources/de-backcast-2025/networks/backcast_2025.nc")
+    cut_week(n, week, 2, "Europe/Berlin")
+    prepare_dispatch(n, 4000)
+    cal.calibrate(n, "market", {})
+    EXPERIMENTS[name](n)
+    drop_unused(n)
+    merge_price_zone(n, ["DE", "LU"])
+    class Wildcards(dict):
+        __getattr__ = dict.__getitem__
+
+    sm = SimpleNamespace(wildcards=Wildcards(week=week), output=[str(ROOT / f"/tmp/exp/{week}/x.nc")])
+    n.optimize(
+        extra_functionality=lambda n, s: (custom_extra_functionality(n, s, sm),
+                                          add_terminal_value(n, s)),
+        transmission_losses=2,
+        **SOLVER,
+    )
+    _, start, end = week_window(week, 2, "Europe/Berlin")
+    buses = n.buses.index[n.buses.country.isin(["DE", "LU"]) & (n.buses.carrier == "AC")]
+    price = n.buses_t.marginal_price[buses].mean(axis=1).loc[start : end - pd.Timedelta("1h")]
+    obs = pd.read_csv(ROOT / f"data/backcast/observed/{week}.csv", index_col=0, parse_dates=True)
+    obs = obs.price_eur_mwh.reindex(price.index)
+    return {
+        "experiment": name,
+        "week": week,
+        "mae": (price - obs).abs().mean(),
+        "bias": (price - obs).mean(),
+        "corr": price.corr(obs),
+        "std_model": price.std(),
+        "std_obs": obs.std(),
+        "neg_h": int((price < 0).sum()),
+    }
+
+
+if __name__ == "__main__":
+    rows = [run(name, w) for name in sys.argv[1:] or ["base"] for w in WEEKS]
+    print(pd.DataFrame(rows).round(2).to_string(index=False))
