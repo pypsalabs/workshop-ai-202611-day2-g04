@@ -241,7 +241,44 @@ def de_phs_40gwh_daily(n):
     de_phs_daily(n)
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, de_phs_40gwh, de_phs_daily, de_phs_40gwh_daily, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
+# How EDF offers its nuclear output. French nuclear output in 2024 held back
+# below the monthly available capacity, by French day-ahead price (Energy-
+# Charts): ~2 GW at any price (outages, noise of the 95th percentile), and in
+# steps more as the price falls: +0.8 GW below 60, +0.5 below 40, +3.5 below
+# 20 and +4.5 GW at or below 0 EUR/MWh. The rest runs almost regardless of
+# price. The model offered all of it at 27 EUR/MWh and ramped it freely.
+FR_NUCLEAR_ALWAYS_OFF_GW = 2.0
+FR_NUCLEAR_STEPS = [(50.0, 0.8), (30.0, 0.5), (10.0, 3.5), (0.0, 4.5)]  # (offer EUR/MWh, GW)
+FR_NUCLEAR_BULK_BID = -5.0
+
+
+def set_french_nuclear_offers(n):
+    """Replace the single French nuclear offer by the 2024 price steps.
+    Call after set_french_nuclear."""
+    import numpy as np
+    g = n.generators
+    idx = g.index[g.bus.str.startswith("FR") & (g.carrier == "nuclear")]
+    p_nom = g.p_nom[idx]
+    share = p_nom / p_nom.sum()
+    steps_gw = sum(gw for _, gw in FR_NUCLEAR_STEPS)
+    avail = n.generators_t.p_max_pu[idx].mul(p_nom).sum(axis=1) / 1e3  # GW
+    bulk = (avail - FR_NUCLEAR_ALWAYS_OFF_GW - steps_gw).clip(lower=0)
+    n.generators_t.p_max_pu[idx] = np.outer(bulk.values * 1e3, share.values) / p_nom.values
+    g.loc[idx, "marginal_cost"] = FR_NUCLEAR_BULK_BID
+    for k, (price, gw) in enumerate(FR_NUCLEAR_STEPS):
+        names = idx + f" step{k}"
+        n.add("Generator", names, bus=g.bus[idx].values, carrier="nuclear",
+              p_nom=(gw * 1e3 * share).values, marginal_cost=price,
+              efficiency=g.efficiency[idx].values)
+
+
+
+def fr_nuclear_offers(n):
+    """Not adopted: Jan 20.8 -> 22.3, Jun 14.6 -> 14.7."""
+    set_french_nuclear_offers(n)
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, fr_nuclear_offers, de_phs_40gwh, de_phs_daily, de_phs_40gwh_daily, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
                                         lignite_and_ccgt, lignite_fuel_4, wind_correction_neighbours,
                                         wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,
