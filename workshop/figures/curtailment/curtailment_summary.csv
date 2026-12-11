@@ -1,0 +1,4 @@
+week,model_gwh,observed_gwh,grid_run_gwh,market_run_gwh,peak_model_gw,onshore_wind_gwh,offshore_wind_gwh,solar_gwh,top_nodes
+2025-01-06,179.5,321.9,179.5,0.0,6.7,67.2,101.9,10.4,DE0 36AC 137; DE0 37AC 16; DE0 72AC 9; DE0 6AC 7; DE0 78AC 4
+2025-06-23,319.6,230.1,722.6,422.3,10.5,129.8,196.4,62.0,DE0 36AC 226; DE0 37AC 66; DE0 6AC 29; DE0 60AC 25; DE0 44AC 23
+2025-09-15,457.1,,639.2,185.1,11.0,151.8,276.1,60.0,DE0 36AC 338; DE0 37AC 40; DE0 6AC 37; DE0 79AC 22; DE0 72AC 20
