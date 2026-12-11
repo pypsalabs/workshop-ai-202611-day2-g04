@@ -122,8 +122,10 @@ def add_core_limits_all_zones(n, snapshots, week):
                 export = export - v.sel({dim: list(inn)}).sum(dim)
         if isinstance(export, int):
             continue
-        max_exp = xr.DataArray(-lim[f"min{z}"].values, coords={"snapshot": snapshots})
-        max_imp = xr.DataArray(lim[f"max{z}"].values, coords={"snapshot": snapshots})
+        # JAO sign: positive net position = export (Core handbook v2.2, ALEGrO
+        # note), so max{z} limits the export and -min{z} the import.
+        max_exp = xr.DataArray(lim[f"max{z}"].values, coords={"snapshot": snapshots})
+        max_imp = xr.DataArray(-lim[f"min{z}"].values, coords={"snapshot": snapshots})
         m.add_constraints(export <= max_exp, name=f"core-netpos-{z}-export-limit")
         m.add_constraints(export >= -max_imp, name=f"core-netpos-{z}-import-limit")
 
@@ -192,8 +194,9 @@ def add_core_net_position_limit(n, snapshots, week):
             export = export + v.sel({dim: list(out)}).sum(dim)
         if len(inn):
             export = export - v.sel({dim: list(inn)}).sum(dim)
-    max_export = xr.DataArray(-lim.minDE.values, coords={"snapshot": snapshots})
-    max_import = xr.DataArray(lim.maxDE.values, coords={"snapshot": snapshots})
+    # JAO sign: positive net position = export, so maxDE limits the export.
+    max_export = xr.DataArray(lim.maxDE.values, coords={"snapshot": snapshots})
+    max_import = xr.DataArray(-lim.minDE.values, coords={"snapshot": snapshots})
     m.add_constraints(export <= max_export, name="core-netpos-export-limit")
     m.add_constraints(export >= -max_import, name="core-netpos-import-limit")
     print(f"Core net position limit for DE-LU, week {week}: export "

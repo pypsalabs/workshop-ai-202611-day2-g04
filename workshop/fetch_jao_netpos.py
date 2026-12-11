@@ -7,7 +7,7 @@ Download the Core flow-based limits on Germany's net position for a week.
 Run:  pixi run python workshop/fetch_jao_netpos.py 2025-01-06
 
 JAO Publication Tool, Core day-ahead, ``maxNetPos``: for every hour the
-smallest (most exporting) and largest (most importing) net position of each
+smallest (most importing) and largest (most exporting) net position of each
 bidding zone that the flow-based domain allows. Published before the
 day-ahead auction, so allowed for any week, the test week included. Only the
 limits are fetched, never realised net positions or flows.
