@@ -316,15 +316,21 @@ USE_GAS_CHP = False      # heat-led CHP part above the floor; tested: Jan 14.2, 
 USE_COAL_CAPS = True     # available hard coal / lignite capped (set_thermal_availability)
 MUST_RUN_MONTHLY_GW = MUST_RUN_TABLES[MUST_RUN_VARIANT]
 
-# Available capacity of German coal fleets in the market, GW: highest hourly
-# output of 2024 (Energy-Charts public_power). The installed 15.3 GW of hard
-# coal include plants in the grid reserve, which do not bid in the day-ahead
-# market, and blocks in outage; even in the Dunkelflaute of Nov/Dec 2024 hard
-# coal stayed below 7.4 GW, its 2024 maximum was 10.0 GW (January). Lignite:
-# maximum after April 2024, when blocks moved to the reserve (Nov 2024).
-# Output maxima, not monthly percentiles: in summer coal was out of the money,
-# not unavailable.
-AVAILABLE_GW = {"lignite": 13.7, "coal": 10.0}
+# Available capacity of German coal fleets in the market, GW.
+# Hard coal: units in operation in 2025 from the BNetzA Kraftwerksliste
+# (Datenstand 05.11.2026, Land Deutschland): 7.58 GW "InBetrieb" plus 0.2 GW
+# retired in 2025/26 outside the reserve (GKH 1, small CHP). The installed
+# 15.3 GW of the model also hold 7.4 GW in the grid reserve (Netzreserve
+# § 13b EnWG and KVBG: Bexbach, Bergkamen A, Heilbronn 5-7, GKM 7/8,
+# Staudinger 5, Zolling, RDK 7, Scholven B/C, ...), which do not bid in the
+# day-ahead market. Outages are not deducted. (Before: 10.0 GW, the highest
+# hourly output of 2024, reached in January 2024 before further blocks went
+# into the reserve; in the Dunkelflaute of Nov/Dec 2024 hard coal stayed
+# below 7.4 GW.)
+# Lignite: highest hourly output after April 2024, when blocks moved to the
+# reserve (Nov 2024); below the 14.7 GW in operation in 2025 by the
+# Kraftwerksliste, the difference stands for outages.
+AVAILABLE_GW = {"lignite": 13.7, "coal": 7.8}
 
 
 def set_thermal_availability(n: pypsa.Network) -> None:
