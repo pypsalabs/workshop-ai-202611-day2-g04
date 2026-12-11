@@ -257,7 +257,7 @@ ax.set_ylim(0, bio_cap * 1.45)
 ax = axes[1, 2]
 ax.axis("off")
 ax.text(0, 0.9, "Grey: as the workflow builds it.\n\nColour: after calibrate().\nNuclear: monthly 95th "
-        "percentile of\nFrench output 2025. Must-run: lowest\nhourly output of each month 2024\n(gas: 10th percentile).\n"
+        "percentile of\nFrench output 2025. Must-run: 10th\npercentile of hourly output of each\nmonth 2024.\n"
         "Coal available: highest hourly\noutput of 2024.\n"
         "Biomass, waste: range of 2024\n(all Energy-Charts).", va="top", fontsize=8, color=st.TEXT)
 save(fig, "fleet_by_month.png")
