@@ -119,6 +119,31 @@ def set_fuel_prices(n: pypsa.Network) -> None:
     n.generators_t.marginal_cost = pd.concat([old.reindex(n.snapshots), mc], axis=1)
 
 
+# --- Biomass and waste ------------------------------------------------------
+# German net generation 2024 (Energy-Charts public_power, hourly), GW:
+#   biomass min 3.29, mean 4.22, max 5.18 (37.0 TWh);
+#   waste   min 0.35, mean 1.04, max 1.35 (9.1 TWh).
+# The model runs 9 GW of biomass flat out (cost ~20 EUR/MWh) and keeps waste
+# (3.1 GW at 125 EUR/MWh) mostly off. Biomass plants run on fixed feed-in
+# tariffs and incinerators burn waste around the clock, so both are bounded
+# by the range of 2024: biomass between its minimum and maximum, waste fixed
+# at its mean.
+BIOMASS_GW = {"min": 3.29, "max": 5.18}
+WASTE_GW = 1.04
+
+
+def set_biomass_and_waste(n: pypsa.Network) -> None:
+    g = n.generators
+    de = g.bus.str.startswith("DE")
+    bio = de & (g.carrier == "biomass")
+    cap = g.p_nom[bio].sum() / 1e3
+    g.loc[bio, "p_min_pu"] = BIOMASS_GW["min"] / cap
+    g.loc[bio, "p_max_pu"] = BIOMASS_GW["max"] / cap
+    waste = de & (g.carrier == "waste")
+    share = WASTE_GW / (g.p_nom[waste].sum() / 1e3)
+    g.loc[waste, ["p_min_pu", "p_max_pu"]] = share
+
+
 def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     Adjust the network before it is solved.
@@ -136,6 +161,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     move_offshore_to_real_seas(n)
     correct_wind_profiles(n)
     set_fuel_prices(n)
+    set_biomass_and_waste(n)
 
     # Examples (remove the comment sign to try one):
     #
