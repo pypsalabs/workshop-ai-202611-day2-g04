@@ -147,7 +147,44 @@ def wind_correction_neighbours_onshore_only(n):
     pmp[on] = (cal.ONSHORE_A * (1 - np.exp(-pmp[on] / cal.ONSHORE_TAU))).clip(0, 1)
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, wind_correction_neighbours,
+def _rescale_eff(n, idx, new_eff):
+    """Change efficiency and the fuel+CO2 part of marginal cost accordingly."""
+    g = n.generators
+    old = g.efficiency[idx]
+    vom = 4.1 if g.carrier[idx].iloc[0] in ("lignite", "coal") else 5.744
+    for gen in idx:
+        e0, e1 = old[gen], new_eff[gen] if hasattr(new_eff, "__getitem__") else new_eff
+        g.at[gen, "marginal_cost"] = (g.at[gen, "marginal_cost"] - vom) * e0 / e1 + vom
+        if gen in n.generators_t.marginal_cost:
+            n.generators_t.marginal_cost[gen] = (n.generators_t.marginal_cost[gen] - vom) * e0 / e1 + vom
+        g.at[gen, "efficiency"] = e1
+
+
+def lignite_eff_plus2(n):
+    g = n.generators
+    idx = g.index[g.bus.str.startswith("DE") & (g.carrier == "lignite")]
+    _rescale_eff(n, idx, (g.efficiency[idx] + 0.02))
+
+
+def ccgt_default_050(n):
+    g = n.generators
+    idx = g.index[g.bus.str.startswith("DE") & (g.carrier == "CCGT") & (g.efficiency.round(3) == 0.57)]
+    _rescale_eff(n, idx, pd.Series(0.50, index=idx))
+
+
+def lignite_and_ccgt(n):
+    lignite_eff_plus2(n)
+    ccgt_default_050(n)
+
+
+def lignite_fuel_4(n):
+    g = n.generators
+    idx = g.index[g.carrier == "lignite"]
+    g.loc[idx, "marginal_cost"] -= (7.9423 - 4.0) / g.efficiency[idx]
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, lignite_eff_plus2, ccgt_default_050,
+                                        lignite_and_ccgt, lignite_fuel_4, wind_correction_neighbours,
                                         wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,
                                         coal_available_10gw, must_run_monthly, coal10_and_must_run]}
