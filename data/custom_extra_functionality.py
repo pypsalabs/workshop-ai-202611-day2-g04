@@ -88,6 +88,7 @@ def custom_extra_functionality(n, snapshots, snakemake):
         add_core_net_position_limit(n, snapshots, snakemake.wildcards.week)
         add_core_limits_all_zones(n, snapshots, snakemake.wildcards.week)
         add_non_core_limits(n)
+        add_maxbex_limits(n, snapshots, snakemake.wildcards.week)
 
 
 CORE_ZONES = {"DE": {"DE", "LU"}, "AT": {"AT"}, "BE": {"BE"}, "CZ": {"CZ"},
@@ -201,3 +202,67 @@ def add_core_net_position_limit(n, snapshots, week):
     m.add_constraints(export >= -max_import, name="core-netpos-import-limit")
     print(f"Core net position limit for DE-LU, week {week}: export "
           f"{max_export.min().item():.0f}-{max_export.max().item():.0f} MW", flush=True)
+
+
+def add_maxbex_limits(n, snapshots, week):
+    """Flow between DE-LU and each Core neighbour, per direction, inside JAO's
+    maximum bilateral exchange (MaxBex) of that hour, published for the
+    day-ahead auction (workshop/fetch_jao_maxbex.py).
+
+    MaxBex is the largest exchange between two zones the flow-based domain
+    allows while all other exchanges are zero, so it is an upper bound on
+    what can be traded over one border. maxNetPos alone lets the model push,
+    for example, 4.8 GW into Poland where MaxBex DE->PL is 3.0 GW. The model's
+    physical border flow stands in for the commercial exchange."""
+    fn = JAO_DIR / f"maxBex_{week}.csv"
+    if not fn.exists():
+        raise FileNotFoundError(
+            f"{fn} missing: run `pixi run python workshop/fetch_jao_maxbex.py {week}`"
+        )
+    lim = pd.read_csv(fn, index_col=0, parse_dates=True).reindex(snapshots)
+    lim = lim.interpolate().bfill().ffill()
+    country = n.buses.country
+    for x in sorted(CORE_NEIGHBOURS):
+        export = zone_export(n, lambda b, x=x: b.map(country) == x)
+        if isinstance(export, int):
+            continue
+        out = xr.DataArray(lim[f"DE_{x}"].values, coords={"snapshot": snapshots})
+        inn = xr.DataArray(lim[f"{x}_DE"].values, coords={"snapshot": snapshots})
+        n.model.add_constraints(export <= out, name=f"maxbex-DE-{x}")
+        n.model.add_constraints(export >= -inn, name=f"maxbex-{x}-DE")
+    # The same on the Core borders between the neighbours.
+    for a, b in MAXBEX_OTHER_BORDERS:
+        flow = zone_flow(n, {a}, {b})
+        if isinstance(flow, int):
+            continue
+        ab = xr.DataArray(lim[f"{a}_{b}"].values, coords={"snapshot": snapshots})
+        ba = xr.DataArray(lim[f"{b}_{a}"].values, coords={"snapshot": snapshots})
+        n.model.add_constraints(flow <= ab, name=f"maxbex-{a}-{b}")
+        n.model.add_constraints(flow >= -ba, name=f"maxbex-{b}-{a}")
+
+
+MAXBEX_OTHER_BORDERS = [("AT", "CZ"), ("BE", "FR"), ("BE", "NL"), ("CZ", "PL")]
+
+
+def zone_flow(n, za, zb):
+    """Linear expression: flow from countries ``za`` to countries ``zb`` over
+    the lines and links that connect them directly, per snapshot."""
+    m = n.model
+    country = n.buses.country
+    flow = 0
+    for comp, var in [("Line", "Line-s"), ("Link", "Link-p")]:
+        df = n.static(comp)
+        if df.empty or var not in m.variables:
+            continue
+        c0, c1 = df.bus0.map(country), df.bus1.map(country)
+        out = df.index[c0.isin(za) & c1.isin(zb)]
+        inn = df.index[c0.isin(zb) & c1.isin(za)]
+        v = m.variables[var]
+        dim = [d for d in v.dims if d != "snapshot"][0]
+        out = out.intersection(v.indexes[dim])
+        inn = inn.intersection(v.indexes[dim])
+        if len(out):
+            flow = flow + v.sel({dim: list(out)}).sum(dim)
+        if len(inn):
+            flow = flow - v.sel({dim: list(inn)}).sum(dim)
+    return flow
