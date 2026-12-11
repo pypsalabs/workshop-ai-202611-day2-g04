@@ -218,11 +218,32 @@ def set_french_nuclear(n: pypsa.Network) -> None:
 # Must-run of German thermal fleets per month: lowest hourly output of each
 # month of 2024 (Energy-Charts public_power), GW. Stands for heat-led CHP
 # (higher in winter), system services and industrial plants.
+# Gas: 10th percentile instead of the minimum. Much of the German gas fleet
+# is CHP that runs heat-led in winter; the monthly minimum is set by a few
+# holiday hours (Jan 2024: min 2.3 GW, p10 4.8 GW, mean 8.1 GW).
 MUST_RUN_MONTHLY_GW = {
     "lignite": [3.31, 3.38, 3.02, 2.53, 2.77, 2.63, 3.03, 2.95, 2.94, 3.95, 3.23, 2.83],
     "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
-    "CCGT": [2.33, 3.12, 1.88, 1.79, 1.27, 1.10, 1.08, 1.12, 1.20, 1.46, 2.48, 2.40],
+    "CCGT": [4.77, 3.96, 3.06, 2.30, 1.69, 1.36, 1.24, 1.36, 1.61, 2.08, 4.35, 4.00],
 }
+
+# Available capacity of German coal fleets in the market, GW: highest hourly
+# output of 2024 (Energy-Charts public_power). The installed 15.3 GW of hard
+# coal include plants in the grid reserve, which do not bid in the day-ahead
+# market, and blocks in outage; even in the Dunkelflaute of Nov/Dec 2024 hard
+# coal stayed below 7.4 GW, its 2024 maximum was 10.0 GW (January). Lignite:
+# maximum after April 2024, when blocks moved to the reserve (Nov 2024).
+# Output maxima, not monthly percentiles: in summer coal was out of the money,
+# not unavailable.
+AVAILABLE_GW = {"lignite": 13.7, "coal": 10.0}
+
+
+def set_thermal_availability(n: pypsa.Network) -> None:
+    g = n.generators
+    de = g.bus.str.startswith("DE")
+    for carrier, gw in AVAILABLE_GW.items():
+        idx = g.index[de & (g.carrier == carrier)]
+        g.loc[idx, "p_max_pu"] = min(1.0, gw * 1e3 / g.p_nom[idx].sum())
 
 # Wind and solar under the market premium offer just below zero (median
 # negative price of 2024: -2 EUR/MWh), in all countries of the model.
@@ -301,6 +322,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     set_fuel_prices(n)
     set_biomass_and_waste(n)
     set_must_run(n)
+    set_thermal_availability(n)
     set_french_nuclear(n)
     set_res_bids(n)
     split_small_solar(n)
