@@ -278,7 +278,68 @@ def fr_nuclear_offers(n):
     set_french_nuclear_offers(n)
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, fr_nuclear_offers, de_phs_40gwh, de_phs_daily, de_phs_40gwh_daily, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
+# 2024, output in hours with DE price <= 40 EUR/MWh, per month (Energy-Charts)
+MUST_RUN_P10_LOW = {
+    "lignite": [3.35, 3.41, 3.16, 2.76, 3.06, 2.99, 3.09, 3.05, 3.18, 3.97, 3.27, 2.94],
+    "coal": [1.55, 1.98, 0.98, 0.82, 0.48, 0.52, 0.31, 0.32, 0.91, 0.87, 1.58, 1.40],
+    "CCGT": [2.41, 3.43, 2.51, 1.94, 1.45, 1.16, 1.15, 1.22, 1.39, 1.63, 3.09, 2.80],
+}
+MUST_RUN_MEDIAN_LOW = {
+    "lignite": [3.43, 3.54, 3.46, 3.32, 3.52, 3.37, 3.93, 3.48, 4.40, 5.01, 3.57, 3.64],
+    "coal": [1.75, 2.52, 1.51, 1.24, 0.59, 0.68, 0.44, 0.75, 1.50, 1.69, 1.87, 2.08],
+    "CCGT": [3.19, 3.79, 3.05, 2.38, 1.78, 1.44, 1.35, 1.37, 1.69, 2.33, 3.35, 3.54],
+}
+
+
+def _must_run_table(n, table):
+    import numpy as np
+    g = n.generators
+    month = n.snapshots.month - 1
+    for carrier, gws in table.items():
+        idx = g.index[g.bus.str.startswith("DE") & (g.carrier == carrier)]
+        share = np.array(gws)[month] * 1e3 / g.p_nom[idx].sum()
+        n.generators_t.p_min_pu[idx] = np.tile(share[:, None], len(idx))
+
+
+def must_run_p10_low(n):
+    _must_run_table(n, MUST_RUN_P10_LOW)
+
+
+def must_run_median_low(n):
+    _must_run_table(n, MUST_RUN_MEDIAN_LOW)
+
+
+GAS_MEDIAN_ALL_2024 = [7.45, 5.68, 5.40, 3.79, 3.11, 2.22, 1.94, 2.27, 2.66, 3.58, 8.27, 7.11]
+HEAT_PER_EL = 1.1      # MWh heat per MWh electricity of a gas CHP plant
+BOILER_EFF = 0.9       # heat that the CHP replaces comes from a gas boiler
+
+
+def gas_chp_heat_credit(n, floors=MUST_RUN_MEDIAN_LOW):
+    """Median-at-low-price floors plus a heat-led CHP part of German gas,
+    offered at CCGT cost minus the heat credit."""
+    import numpy as np
+    _must_run_table(n, floors)
+    g = n.generators
+    month = n.snapshots.month - 1
+    idx = g.index[g.bus.str.startswith("DE") & (g.carrier == "CCGT") & (g.p_nom > 0)]
+    share = g.p_nom[idx] / g.p_nom[idx].sum()
+    chp_gw = np.clip(np.array(GAS_MEDIAN_ALL_2024)[month] - np.array(floors["CCGT"])[month], 0, None)
+    gas = np.array(cal.monthly_fuel_prices()["gas"])[month]
+    credit = HEAT_PER_EL * gas / BOILER_EFF
+    mc_ccgt = n.generators_t.marginal_cost[idx]
+    names = idx + " chp"
+    cap = chp_gw.max() * 1e3 * share
+    n.add("Generator", names, bus=g.bus[idx].values, carrier="CCGT", p_nom=cap.values,
+          efficiency=g.efficiency[idx].values, marginal_cost=0.0)
+    n.generators_t.p_max_pu[names] = np.outer(chp_gw / chp_gw.max(), np.ones(len(idx)))
+    n.generators_t.marginal_cost[names] = (mc_ccgt.values - credit[:, None])
+    # remove the CHP part from the ordinary gas plants (n.add replaced the table)
+    g = n.generators
+    g.loc[idx, "p_nom"] -= cap.values
+    n.generators_t.p_min_pu[idx] = n.generators_t.p_min_pu[idx] * (g.p_nom[idx] + cap.values) / g.p_nom[idx]
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, must_run_p10_low, must_run_median_low, gas_chp_heat_credit, fr_nuclear_offers, de_phs_40gwh, de_phs_daily, de_phs_40gwh_daily, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
                                         lignite_and_ccgt, lignite_fuel_4, wind_correction_neighbours,
                                         wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,

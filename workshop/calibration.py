@@ -215,17 +215,30 @@ def set_french_nuclear(n: pypsa.Network) -> None:
 
 
 # --- Must-run and bids below zero -------------------------------------------
-# Must-run of German thermal fleets per month: lowest hourly output of each
-# month of 2024 (Energy-Charts public_power), GW. Stands for heat-led CHP
-# (higher in winter), system services and industrial plants.
-# Gas: 10th percentile instead of the minimum. Much of the German gas fleet
-# is CHP that runs heat-led in winter; the monthly minimum is set by a few
-# holiday hours (Jan 2024: min 2.3 GW, p10 4.8 GW, mean 8.1 GW).
-MUST_RUN_MONTHLY_GW = {
-    "lignite": [3.31, 3.38, 3.02, 2.53, 2.77, 2.63, 3.03, 2.95, 2.94, 3.95, 3.23, 2.83],
-    "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
-    "CCGT": [4.77, 3.96, 3.06, 2.30, 1.69, 1.36, 1.24, 1.36, 1.61, 2.08, 4.35, 4.00],
+# Must-run of German thermal fleets per month, GW. Two derivations from 2024
+# (Energy-Charts public_power) were made in parallel; MUST_RUN_VARIANT picks one:
+# "low_price": median output in the hours with a German price <= 40 EUR/MWh,
+#     when lignite, coal and gas do not earn their costs (what still runs is
+#     held on for heat, system services, industry, avoided shutdowns);
+#     heat-led gas above that floor is a separate CHP part (set_gas_chp).
+# "p10_gas": lowest hour of each month for lignite and coal, monthly 10th
+#     percentile of all hours for gas (heat-led CHP as a hard floor).
+MUST_RUN_TABLES = {
+    "low_price": {
+        "lignite": [3.43, 3.54, 3.46, 3.32, 3.52, 3.37, 3.93, 3.48, 4.40, 5.01, 3.57, 3.64],
+        "coal": [1.75, 2.52, 1.51, 1.24, 0.59, 0.68, 0.44, 0.75, 1.50, 1.69, 1.87, 2.08],
+        "CCGT": [3.19, 3.79, 3.05, 2.38, 1.78, 1.44, 1.35, 1.37, 1.69, 2.33, 3.35, 3.54],
+    },
+    "p10_gas": {
+        "lignite": [3.31, 3.38, 3.02, 2.53, 2.77, 2.63, 3.03, 2.95, 2.94, 3.95, 3.23, 2.83],
+        "coal": [1.49, 1.37, 0.93, 0.61, 0.24, 0.33, 0.24, 0.27, 0.68, 0.62, 1.28, 1.05],
+        "CCGT": [4.77, 3.96, 3.06, 2.30, 1.69, 1.36, 1.24, 1.36, 1.61, 2.08, 4.35, 4.00],
+    },
 }
+MUST_RUN_VARIANT = "p10_gas"
+USE_GAS_CHP = False      # heat-led CHP part above the floor; tested: Jan 14.2, Jun 14.5 with p10_gas (+0.2, not worth it)
+USE_COAL_CAPS = True     # available hard coal / lignite capped (set_thermal_availability)
+MUST_RUN_MONTHLY_GW = MUST_RUN_TABLES[MUST_RUN_VARIANT]
 
 # Available capacity of German coal fleets in the market, GW: highest hourly
 # output of 2024 (Energy-Charts public_power). The installed 15.3 GW of hard
@@ -244,6 +257,46 @@ def set_thermal_availability(n: pypsa.Network) -> None:
     for carrier, gw in AVAILABLE_GW.items():
         idx = g.index[de & (g.carrier == carrier)]
         g.loc[idx, "p_max_pu"] = min(1.0, gw * 1e3 / g.p_nom[idx].sum())
+
+
+# Heat-led gas CHP above the must-run: plants that sell heat run before coal
+# in winter. Size per month = median German gas output of 2024 minus the
+# must-run floor (Jan 4.3, Jun 0.8, Sep 1.0 GW). Offered at the CCGT cost
+# minus a heat credit: the CHP replaces HEAT_PER_EL MWh of heat per MWh of
+# power that a gas boiler (BOILER_EFF) would otherwise make.
+GAS_MEDIAN_2024_GW = [7.45, 5.68, 5.40, 3.79, 3.11, 2.22, 1.94, 2.27, 2.66, 3.58, 8.27, 7.11]
+HEAT_PER_EL = 1.1
+BOILER_EFF = 0.9
+
+
+def set_gas_chp(n: pypsa.Network) -> None:
+    """Split the heat-led CHP part off German gas plants (call after
+    set_fuel_prices and set_must_run)."""
+    g = n.generators
+    month = n.snapshots.month - 1
+    idx = g.index[g.bus.str.startswith("DE") & (g.carrier == "CCGT") & (g.p_nom > 0)]
+    share = g.p_nom[idx] / g.p_nom[idx].sum()
+    floor = np.array(MUST_RUN_MONTHLY_GW["CCGT"])[month]
+    chp_gw = np.clip(np.array(GAS_MEDIAN_2024_GW)[month] - floor, 0, None)
+    if chp_gw.max() <= 0:
+        return
+    gas = np.array(monthly_fuel_prices()["gas"])[month]
+    credit = HEAT_PER_EL * gas / BOILER_EFF
+    names = idx + " chp"
+    cap = chp_gw.max() * 1e3 * share
+    n.add("Generator", names, bus=g.bus[idx].values, carrier="CCGT", p_nom=cap.values,
+          efficiency=g.efficiency[idx].values, marginal_cost=0.0)
+    t = n.generators_t
+    t.p_max_pu = pd.concat([t.p_max_pu, pd.DataFrame(np.outer(chp_gw / chp_gw.max(), np.ones(len(idx))),
+                                                     index=n.snapshots, columns=names)], axis=1)
+    t.marginal_cost = pd.concat([t.marginal_cost, pd.DataFrame(t.marginal_cost[idx].values - credit[:, None],
+                                                               index=n.snapshots, columns=names)], axis=1)
+    g = n.generators  # n.add replaced the table
+    old = g.p_nom[idx].copy()
+    g.loc[idx, "p_nom"] = old - cap.values
+    t.p_min_pu[idx] = t.p_min_pu[idx] * (old / g.p_nom[idx]).values  # same floor in GW
+
+
 
 # Wind and solar under the market premium offer just below zero (median
 # negative price of 2024: -2 EUR/MWh), in all countries of the model.
@@ -322,7 +375,10 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     set_fuel_prices(n)
     set_biomass_and_waste(n)
     set_must_run(n)
-    set_thermal_availability(n)
+    if USE_GAS_CHP:
+        set_gas_chp(n)
+    if USE_COAL_CAPS:
+        set_thermal_availability(n)
     set_french_nuclear(n)
     set_res_bids(n)
     split_small_solar(n)
