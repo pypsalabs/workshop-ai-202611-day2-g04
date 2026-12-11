@@ -96,6 +96,11 @@ MWH_PER_BBL = 1.70
 # (resources/de-backcast-2025/costs_2025_processed.csv).
 MODEL_FUEL_EUR_MWH = {"gas": 42.9003, "coal": 7.8202, "oil": 43.0008}
 FUEL_OF_CARRIER = {"CCGT": "gas", "OCGT": "gas", "coal": "coal", "oil": "oil"}
+# Lignite is not traded; the cost data's 7.94 EUR/MWh_th is close to the full
+# mining cost (~6.2, EWI 2020). Dispatch depends on the short-run cost:
+# 1.5 (EWI 2020; Grimm/Zöttl 2025) to 5 (ElCom); Öko-Institut (2014) 3.1.
+MODEL_LIGNITE_FUEL = 7.9423
+LIGNITE_FUEL_EUR_MWH = 3.1
 
 
 def monthly_fuel_prices() -> dict[str, list[float]]:
@@ -121,6 +126,8 @@ def set_fuel_prices(n: pypsa.Network) -> None:
         idx = g.index[g.carrier == carrier]
         fuel = FUEL_OF_CARRIER.get(carrier)
         delta = co2_delta * intensity
+        if carrier == "lignite":
+            delta = delta + LIGNITE_FUEL_EUR_MWH - MODEL_LIGNITE_FUEL
         if fuel is not None:
             delta = delta + np.array(prices[fuel])[month] - MODEL_FUEL_EUR_MWH[fuel]
         for gen in idx:
@@ -246,6 +253,17 @@ def set_res_bids(n: pypsa.Network) -> None:
     g.loc[res, "marginal_cost"] = RES_BID
 
 
+# --- Line limits ------------------------------------------------------------
+# Share of the thermal rating usable for lines inside Germany (N-1 margin).
+# PyPSA-Eur default 0.7. Curtailment depends strongly on it.
+DE_LINE_LIMIT = 0.7
+
+
+def set_line_limit(n: pypsa.Network) -> None:
+    de = n.lines.bus0.str.startswith("DE") & n.lines.bus1.str.startswith("DE")
+    n.lines.loc[de, "s_max_pu"] = DE_LINE_LIMIT
+
+
 def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     """
     Adjust the network before it is solved.
@@ -268,6 +286,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     set_french_nuclear(n)
     set_res_bids(n)
     split_small_solar(n)
+    set_line_limit(n)
 
     # Examples (remove the comment sign to try one):
     #

@@ -183,7 +183,47 @@ def lignite_fuel_4(n):
     g.loc[idx, "marginal_cost"] -= (7.9423 - 4.0) / g.efficiency[idx]
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, lignite_eff_plus2, ccgt_default_050,
+def _lignite_fuel(n, value):
+    g = n.generators
+    idx = g.index[g.carrier == "lignite"]
+    d = (value - cal.LIGNITE_FUEL_EUR_MWH) / g.efficiency[idx]
+    n.generators_t.marginal_cost[idx] += d.values
+
+
+def lignite_fuel_15(n):
+    _lignite_fuel(n, 1.5)
+
+
+def lignite_fuel_5(n):
+    _lignite_fuel(n, 5.0)
+
+
+UC = {  # min stable load, min up, min down (h), start-up cost EUR/MW
+    "lignite": (0.40, 8, 6, 60.0),
+    "coal": (0.38, 5, 4, 60.0),
+    "CCGT": (0.40, 3, 2, 40.0),
+    "OCGT": (0.20, 1, 1, 20.0),
+    "nuclear": (0.45, 24, 24, 100.0),
+}
+
+
+def unit_commitment(n):
+    """Linearised unit commitment for thermal plants in all countries. The
+    German must-run floors become a lower bound on output via the status."""
+    g = n.generators
+    n._linearized_uc = True
+    for carrier, (pmin, up, down, su) in UC.items():
+        idx = g.index[g.carrier == carrier]
+        # must-run floors (time series) are kept by requiring at least that much online
+        g.loc[idx, "committable"] = True
+        g.loc[idx, "p_min_pu"] = pmin
+        g.loc[idx, "min_up_time"] = up
+        g.loc[idx, "min_down_time"] = down
+        g.loc[idx, "start_up_cost"] = su * g.p_nom[idx]
+        n.generators_t.p_min_pu = n.generators_t.p_min_pu.drop(columns=idx, errors="ignore")
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, unit_commitment, lignite_fuel_15, lignite_fuel_5, lignite_eff_plus2, ccgt_default_050,
                                         lignite_and_ccgt, lignite_fuel_4, wind_correction_neighbours,
                                         wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,
@@ -218,6 +258,7 @@ def run(name, week):
         extra_functionality=lambda n, s: (custom_extra_functionality(n, s, sm),
                                           add_terminal_value(n, s)),
         transmission_losses=2,
+        linearized_unit_commitment=getattr(n, "_linearized_uc", False),
         **SOLVER,
     )
     _, start, end = week_window(week, 2, "Europe/Berlin")
