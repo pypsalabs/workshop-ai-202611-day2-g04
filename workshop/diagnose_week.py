@@ -97,7 +97,8 @@ fig, axes = plt.subplots(4, 1, figsize=(8.0, 9.2), sharex=True,
 x = pred.time_local.pipe(pd.to_datetime).values
 
 ax = axes[0]
-ax.plot(x, pred.price_observed, color="#222222", lw=1.4, label="Observed")
+if "price_observed" in pred:  # missing for the test week
+    ax.plot(x, pred.price_observed, color="#222222", lw=1.4, label="Observed")
 ax.plot(x, price, color="#0072B2", lw=1.4, label="Model")
 ax.axhline(0, color="#222222", lw=0.6)
 ax.set_title(f"Day-ahead price, Germany, week of {week}, EUR/MWh", loc="left")
@@ -145,7 +146,7 @@ axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%a %d %b"))
 fig.savefig(wdir / "diagnosis.png", dpi=300)
 print(wdir / "diagnosis.png")
 
-summary = pd.DataFrame({"price_obs": pred.price_observed, "price_model": price,
+summary = pd.DataFrame({"price_obs": pred.get("price_observed"), "price_model": price,
                         "setter": setter, "net_import_gw": imp, "vres_avail_gw": avail,
                         "vres_used_gw": used, "load_gw": load})
 summary.index = pred.time_local
