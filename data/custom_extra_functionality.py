@@ -84,11 +84,45 @@ def custom_extra_functionality(n, snapshots, snakemake):
         m._solver_dir = solver_dir
 
     # Your own constraints go here, e.g. m.add_constraints(...).
+    if DAILY_PHS_CYCLE:
+        add_daily_phs_cycle(n, snapshots)
     if snakemake is not None and "week" in snakemake.wildcards.keys():
         add_core_net_position_limit(n, snapshots, snakemake.wildcards.week)
         add_core_limits_all_zones(n, snapshots, snakemake.wildcards.week)
         add_non_core_limits(n)
         add_maxbex_limits(n, snapshots, snakemake.wildcards.week)
+
+
+# Pumped storage runs in daily cycles: each day-ahead auction clears one day,
+# and plants pump at night or midday and generate in the evening of the same
+# day. Solved as one window with perfect foresight and a cyclic level, the
+# model instead shifts energy from a windy Monday to an expensive Thursday,
+# and the storage then sets the price on the windy day at roughly
+# efficiency x the later price (6 Jan 2025: model 45-78, observed 26-36
+# EUR/MWh). Here every PHS unit ends each local day at the level it ends the
+# window with. Reservoir hydro is left free (it does shift over weeks).
+DAILY_PHS_CYCLE = True
+
+
+def add_daily_phs_cycle(n, snapshots):
+    m = n.model
+    su = n.storage_units
+    phs = su.index[su.carrier == "PHS"]
+    var = "StorageUnit-state_of_charge"
+    if len(phs) == 0 or var not in m.variables:
+        return
+    soc = m.variables[var]
+    dim = [d for d in soc.dims if d != "snapshot"][0]
+    phs = phs.intersection(soc.indexes[dim])
+    local = pd.DatetimeIndex(snapshots).tz_localize("UTC").tz_convert("Europe/Berlin")
+    day_ends = pd.DatetimeIndex(snapshots)[local.hour == 23]
+    last = snapshots[-1]
+    day_ends = day_ends[day_ends != last]
+    s = soc.sel({dim: list(phs)})
+    for t in day_ends:
+        m.add_constraints(s.sel(snapshot=t) == s.sel(snapshot=last),
+                          name=f"phs-daily-cycle-{pd.Timestamp(t):%Y%m%d}")
+    print(f"Daily cycle for {len(phs)} PHS units at {len(day_ends)} day ends", flush=True)
 
 
 CORE_ZONES = {"DE": {"DE", "LU"}, "AT": {"AT"}, "BE": {"BE"}, "CZ": {"CZ"},
