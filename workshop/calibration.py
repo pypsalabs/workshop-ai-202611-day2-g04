@@ -175,6 +175,26 @@ def split_small_solar(n: pypsa.Network, share: float = SMALL_SOLAR_SHARE) -> Non
     n.generators.loc[gens, "p_nom"] *= 1 - share
 
 
+# --- French nuclear by month -------------------------------------------------
+# The model has one availability for the whole year (71.5 %, 47 GW). EDF
+# schedules refuelling and maintenance in summer, so the available fleet is
+# high in winter and low in summer. Monthly 95th percentile of hourly French
+# nuclear output in 2024 (Energy-Charts), GW, stands for the available
+# capacity (the fleet runs below it only in low-price hours).
+FR_NUCLEAR_GW = [51.2, 48.0, 42.7, 42.4, 41.5, 40.3, 42.2, 42.6, 41.8, 44.7, 49.5, 52.6]
+
+
+def set_french_nuclear(n: pypsa.Network) -> None:
+    g = n.generators
+    idx = g.index[g.bus.str.startswith("FR") & (g.carrier == "nuclear")]
+    share = np.array(FR_NUCLEAR_GW)[n.snapshots.month - 1] * 1e3 / g.p_nom[idx].sum()
+    pmp = pd.DataFrame(np.tile(share[:, None], len(idx)), index=n.snapshots, columns=idx)
+    n.generators_t.p_max_pu = pd.concat(
+        [n.generators_t.p_max_pu.drop(columns=idx, errors="ignore"), pmp], axis=1
+    )
+    g.loc[idx, "p_max_pu"] = 1.0
+
+
 # --- Must-run and bids below zero -------------------------------------------
 # Must-run of German thermal fleets per month: lowest hourly output of each
 # month of 2024 (Energy-Charts public_power), GW. Stands for heat-led CHP
@@ -234,6 +254,7 @@ def calibrate(n: pypsa.Network, variant: str, config: dict) -> None:
     set_fuel_prices(n)
     set_biomass_and_waste(n)
     set_must_run(n)
+    set_french_nuclear(n)
     set_res_bids(n)
     split_small_solar(n)
 

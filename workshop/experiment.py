@@ -127,7 +127,28 @@ def phs_max_12h(n):
     phs_hours(n, 12)
 
 
-EXPERIMENTS = {f.__name__: f for f in [base, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
+def wind_correction_neighbours(n):
+    """The German capacity-factor mapping applied to all other countries."""
+    import numpy as np
+    g = n.generators
+    pmp = n.generators_t.p_max_pu
+    nde = ~g.bus.str.startswith("DE")
+    off = g.index[nde & g.carrier.str.startswith("offwind")].intersection(pmp.columns)
+    on = g.index[nde & (g.carrier == "onwind")].intersection(pmp.columns)
+    pmp[off] = (cal.OFFSHORE_C * pmp[off] ** cal.OFFSHORE_B).clip(0, 1)
+    pmp[on] = (cal.ONSHORE_A * (1 - np.exp(-pmp[on] / cal.ONSHORE_TAU))).clip(0, 1)
+
+
+def wind_correction_neighbours_onshore_only(n):
+    import numpy as np
+    g = n.generators
+    pmp = n.generators_t.p_max_pu
+    on = g.index[~g.bus.str.startswith("DE") & (g.carrier == "onwind")].intersection(pmp.columns)
+    pmp[on] = (cal.ONSHORE_A * (1 - np.exp(-pmp[on] / cal.ONSHORE_TAU))).clip(0, 1)
+
+
+EXPERIMENTS = {f.__name__: f for f in [base, wind_correction_neighbours,
+                                        wind_correction_neighbours_onshore_only, phs_max_8h, phs_max_12h, thermal_availability, storage_not_cyclic,
                                         water_value_hydro, water_value_hydro_phs48,
                                         coal_available_10gw, must_run_monthly, coal10_and_must_run]}
 
