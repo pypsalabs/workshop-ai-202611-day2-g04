@@ -210,12 +210,28 @@ ax.set_ylim(0, 60)
 for ax, (carrier, name, group) in zip(axes.flat[1:4], [("lignite", "Lignite", "Lignite"),
                                                        ("coal", "Hard coal", "Coal"),
                                                        ("CCGT", "Gas (CHP)", "Gas")]):
+    col = st.GROUPS[group]
     ax.plot(m, [0] * 12, color=st.NEUTRAL, lw=1.4)
-    st.line(ax, m, cal.MUST_RUN_MONTHLY_GW[carrier], color=st.GROUPS[group])
-    ax.set_title(f"Must-run, {name}, GW", loc="left")
-    ax.annotate("before: no must-run", (1, 0), xytext=(0, 5), textcoords="offset points", fontsize=7.5,
-                color=st.FAINT)
-    ax.set_ylim(0, max(cal.MUST_RUN_MONTHLY_GW[carrier]) * 1.35)
+    st.line(ax, m, cal.MUST_RUN_MONTHLY_GW[carrier], color=col)
+    top = max(cal.MUST_RUN_MONTHLY_GW[carrier]) * 1.35
+    if carrier in cal.AVAILABLE_GW:
+        inst = g.p_nom[g.bus.str.startswith("DE") & (g.carrier == carrier)].sum() / 1e3
+        avail = cal.AVAILABLE_GW[carrier]
+        ax.plot(m, [inst] * 12, color=st.NEUTRAL, lw=1.4)
+        ax.plot(m, [avail] * 12, color=col, lw=1.4)
+        ax.annotate(f"before: {inst:.1f} installed", (12, inst), xytext=(0, 4), textcoords="offset points",
+                    ha="right", fontsize=7.5, color=st.TEXT)
+        ax.annotate(f"after: {avail:.1f} available", (12, avail), xytext=(0, -11), textcoords="offset points",
+                    ha="right", fontsize=7.5, color=st.TEXT)
+        ax.annotate("must-run (before: none)", (1, max(cal.MUST_RUN_MONTHLY_GW[carrier])), xytext=(0, 6),
+                    textcoords="offset points", fontsize=7.5, color=st.TEXT)
+        ax.set_title(f"{name} in Germany, GW", loc="left")
+        top = inst * 1.15
+    else:
+        ax.set_title(f"Must-run, {name}, GW", loc="left")
+        ax.annotate("before: no must-run", (1, 0), xytext=(0, 5), textcoords="offset points", fontsize=7.5,
+                    color=st.FAINT)
+    ax.set_ylim(0, top)
 for ax in axes.flat[:4]:
     for wm in (1, 6, 9):
         ax.axvspan(wm - 0.4, wm + 0.4, color="#f2f2f2", zorder=0, lw=0)
@@ -241,7 +257,8 @@ ax.set_ylim(0, bio_cap * 1.45)
 ax = axes[1, 2]
 ax.axis("off")
 ax.text(0, 0.9, "Grey: as the workflow builds it.\n\nColour: after calibrate().\nNuclear: monthly 95th "
-        "percentile of\nFrench output 2024. Must-run: lowest\nhourly output of each month 2024.\n"
+        "percentile of\nFrench output 2025. Must-run: lowest\nhourly output of each month 2024\n(gas: 10th percentile).\n"
+        "Coal available: highest hourly\noutput of 2024.\n"
         "Biomass, waste: range of 2024\n(all Energy-Charts).", va="top", fontsize=8, color=st.TEXT)
 save(fig, "fleet_by_month.png")
 
